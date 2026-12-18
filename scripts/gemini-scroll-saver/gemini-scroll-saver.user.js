@@ -26,7 +26,6 @@
   const MAX_MARKS = 20;
   const TTL = 30 * 86400000;
   const DEBOUNCE = 500;
-  const HOLD = 1500;
   const LIST = 'infinite-scroller, [data-test-id="chat-history"]';
   const MESSAGE = 'user-query, model-response, message-content, .conversation-container, [data-test-id="conversation-turn"]';
   const EXCLUDE = 'aside, nav, [role="navigation"], mat-sidenav, bard-sidenav, conversations-list, rich-textarea';
@@ -35,14 +34,15 @@
   const currentId = () => location.pathname.match(/(?:^|\/)app\/([a-zA-Z0-9_-]+)(?:\/|$)/)?.[1] || '';
   let id = null;
   let scroller = null;
-  let marker, previousMarker, waitUntil;
+  let marker, previousMarker;
+  const AppState = { phase: 'INIT', set(phase) { this.phase = phase; } };
   let pending, saveTimer, searchTimer, retryTimer, restore, ui;
   let manualUntil = 0;
   let dragging = false;
   let warned = false;
 
   function read(key) {
-    return Object.assign(Object.create(null), GM_getValue(key, {}));
+    try { return Object.assign(Object.create(null), typeof GM_getValue === 'function' ? GM_getValue(key, {}) : JSON.parse(localStorage.getItem(key) || '{}')); } catch { return Object.create(null); }
   }
 
   function valid(p) {
@@ -57,8 +57,8 @@
       data = Object.fromEntries(entries.slice(0, MAX_CHATS));
     }
     try {
-      if (entries.length) GM_setValue(key, { ...data });
-      else GM_deleteValue(key);
+      if (typeof GM_setValue === 'function') GM_setValue(key, { ...data });
+      else localStorage.setItem(key, JSON.stringify(data));
       return true;
     } catch (error) {
       if (!warned) console.warn('[Gemini Scroll Saver] Không lưu được dữ liệu.', error);
@@ -66,6 +66,25 @@
       return false;
     }
   }
+
+  const StorageRepo = {
+    getLastPosition: chat => read(POSITIONS)[chat],
+    saveLastPosition(chat, point) { const data = read(POSITIONS); data[chat] = point; return store(POSITIONS, data); },
+    getBookmarks: chat => read(BOOKMARKS)[chat]?.items || [],
+    changeBookmarks(chat, change) {
+      const data = read(BOOKMARKS), items = data[chat]?.items || [];
+      const error = change(items);
+      if (error) return error;
+      if (items.length) data[chat] = {items, updatedAt: Date.now()};
+      else delete data[chat];
+      return store(BOOKMARKS, data) ? '' : 'Không thể lưu thay đổi.';
+    },
+    addBookmark(chat, bookmark) { return this.changeBookmarks(chat, items => { items.unshift(bookmark); }); },
+    removeBookmark(chat, bookmarkId) { return this.changeBookmarks(chat, items => {
+      const i = items.findIndex(p => (p.id ?? p.updatedAt) === bookmarkId);
+      if (i >= 0) items.splice(i, 1);
+    }); }
+  };
 
   function cleanupOldData() {
     const cutoff = Date.now() - TTL;
@@ -134,15 +153,14 @@
     // The DOM may already show another conversation. Never re-read scrollTop here.
     const { chat, point } = pending;
     discard();
-    const data = read(POSITIONS);
-    data[chat] = point;
-    store(POSITIONS, data);
+    StorageRepo.saveLastPosition(chat, point);
   }
 
   function onScroll() {
-    if (restore || !id || currentId() !== id || (!dragging && performance.now() > manualUntil)) return;
+    if (AppState.phase !== 'IDLE' || !id || currentId() !== id || (!dragging && performance.now() > manualUntil)) return;
     const point = measure(scroller);
     if (!point) return;
+    point.anchor = captureAnchor(scroller);
     manualUntil = performance.now() + 300;
     pending = { chat: id, point };
     clearTimeout(saveTimer);
@@ -157,7 +175,7 @@
       sessionStorage.removeItem(JUMP);
       const ref = JSON.parse(raw);
       if (ref.chat === chat) {
-        return read(BOOKMARKS)[chat]?.items.find(p => p.updatedAt === ref.time);
+        return StorageRepo.getBookmarks(chat).find(p => p.updatedAt === ref.time);
       }
     } catch { /* Normal position restoration still works without session storage. */ }
   }
@@ -167,13 +185,15 @@
     if (restore?.frame) cancelAnimationFrame(restore.frame);
     if (restore?.fromMark && !restore.arrived) ui?.feedback();
     restore = null;
+    AppState.set(scroller ? 'IDLE' : 'SWITCHING_CHAT');
   }
 
   function beginRestore(point, fromMark = false) {
     cancelRestore();
     manualUntil = 0;
     if (!valid(point)) return;
-    restore = { point, fromMark, started: 0, holdUntil: 0, nudged: -1 };
+    AppState.set('RESTORING');
+    restore = { point, fromMark, nudged: -1 };
     if (fromMark) ui?.feedback('waiting', 'Đang tìm vị trí…');
     tick();
   }
@@ -184,10 +204,11 @@
     const p = state.point;
     const range = el.scrollHeight - el.clientHeight;
     const anchor = anchorTarget(el, p.anchor);
+    const resized = p.width && Math.abs(el.clientWidth - p.width) > 8;
     const missing = p.anchor ? anchor === null :
-      range + 0.5 < p.scrollTop || (p.range && range + 64 < p.range);
+      !resized && (range + 0.5 < p.scrollTop || (p.range && range + 64 < p.range));
     if (range <= 0 || missing) {
-      if (state.arrived) ui?.feedback('waiting', 'Đang tìm lại vị trí…');
+      if (state.arrived && state.fromMark) ui?.feedback('waiting', 'Đang tìm lại vị trí…');
       state.arrived = false;
       state.stable = 0;
       if (range > 0 && state.nudged !== range) {
@@ -195,12 +216,14 @@
         el.scrollTo({top: el.scrollTop === 0 ? 1 : 0, behavior: 'instant'});
         if (el.scrollTop === 1) el.scrollTo({top: 0, behavior: 'instant'});
       }
-      retryTimer = setTimeout(tick, 500);
+      AppState.set('RESTORING');
       return;
     }
-    const target = clamp(anchor ?? p.scrollTop, range);
+    const target = clamp(anchor ?? (resized ? range * clamp(p.scrollRatio) : p.scrollTop), range);
     const actual = el.scrollTop;
     if (Math.abs(actual - target) > 1) {
+      AppState.set('RESTORING');
+      state.arrived = false;
       if (state.lastTarget === target && state.lastActual === actual) state.blocked = (state.blocked || 0) + 1;
       else state.blocked = 0;
       if (state.blocked >= 12) {
@@ -218,85 +241,27 @@
       state.lastTarget = target;
       if (state.stable >= 3 && !state.arrived) {
         state.arrived = true;
-        ui?.feedback('done', 'Đã đến dấu trang');
+        AppState.set('IDLE');
+        if (state.fromMark) ui?.feedback('done', 'Đã đến dấu trang');
         const point = measure(el);
         if (point) { pending = {chat: id, point}; flush(); }
       }
     }
     // Continue correcting late layout changes until the user takes control.
-    if (state.arrived && Math.abs(el.scrollTop - target) <= 1) retryTimer = setTimeout(tick, 500);
-    else state.frame = requestAnimationFrame(tick);
+    if (Math.abs(el.scrollTop - target) > 1 || state.stable < 3) state.frame = requestAnimationFrame(tick);
   }
 
-  // Automatic positions retain their bounded restoration policy.
   function tick() {
-    clearTimeout(retryTimer);
-    const state = restore;
-    const el = scroller;
-    if (!state || !el?.isConnected || currentId() !== id) return;
-    if (state.fromMark) return tickMark(state, el);
-    const now = performance.now();
-    const p = state.point;
-    const range = el.scrollHeight - el.clientHeight;
-    if (range <= 0 || !el.clientHeight) return;
-    if (!state.started) state.started = now;
-    const age = now - state.started;
-    const resized = p.width && (Math.abs(el.clientWidth - p.width) > 8 ||
-      Math.abs(el.clientHeight - p.height) > 8);
-    const missing = (!resized || state.fromMark) &&
-      (range + 0.5 < p.scrollTop || (p.range && range + 64 < p.range));
-    const go = top => el.scrollTo({ top, behavior: 'instant' });
-
-    const anchored = state.fromMark ? anchorTarget(el, p.anchor) : null;
-    const waitingAnchor = state.fromMark && p.anchor && anchored === null;
-    if (state.fromMark && (waitingAnchor || (missing && anchored === null)) && age >= 12000) {
-      cancelRestore();
-      ui?.feedback('error', 'Không tìm thấy vị trí đã lưu');
-      return;
-    }
-    if ((waitingAnchor || (missing && anchored === null)) && age < (state.fromMark ? 12000 : 5500)) {
-      // Lazy loaders may need a scroll event even when a list starts at 0.
-      if (el.scrollTop <= 0 && state.nudged !== range) {
-        state.nudged = range;
-        go(1);
-      } else if (el.scrollTop > 0) go(0);
-      state.holdUntil = 0;
-    } else {
-      const target = clamp(anchored ?? (resized || missing ? range * clamp(p.scrollRatio) : p.scrollTop), range);
-      if (state.fromMark && (state.lastRange !== range || Math.abs((state.lastTarget ?? -100) - target) > 1)) {
-        state.holdUntil = 0;
-        state.lastRange = range;
-        state.lastTarget = target;
-      }
-      if (Math.abs(el.scrollTop - target) > 0.5) go(target);
-      if (!state.holdUntil) state.holdUntil = now + (state.fromMark ? 3000 : HOLD);
-      // Confirm the actual scroll position on a subsequent pass, after layout.
-      if (state.fromMark && !state.arrived && now >= state.holdUntil &&
-          Math.abs(el.scrollTop - target) <= 1) {
-        state.arrived = true;
-        ui?.feedback('done', resized || missing ? 'Đã đến dấu theo tỷ lệ cuộn' : 'Đã đến dấu trang');
-      }
-      if (now >= state.holdUntil || age > (state.fromMark ? 15000 : 9000)) {
-        cancelRestore();
-        if (state.fromMark && !state.arrived) ui?.feedback('error', 'Không tới được dấu trang');
-        if (state.fromMark && state.arrived) {
-          const point = measure(el);
-          if (point) {
-            pending = { chat: id, point };
-            flush();
-          }
-        }
-        return;
-      }
-    }
-    retryTimer = setTimeout(tick, 150);
+    if (restore && scroller?.isConnected && currentId() === id) tickMark(restore, scroller);
   }
+
+  const DomLocatorStrategy = { selectors: [LIST, MESSAGE], findScroller, blocks };
 
   function findScroller() {
     // Prefer the message list. A sidebar or composer may also scroll.
     const main = document.querySelector('main, [role="main"], chat-window');
     for (const root of main ? [main, document] : [document]) {
-      for (const selector of [LIST, MESSAGE]) {
+      for (const selector of DomLocatorStrategy.selectors) {
         const nodes = root.querySelectorAll(selector);
         for (let i = nodes.length - 1; i >= 0; i--) {
           const node = nodes[i];
@@ -319,6 +284,12 @@
     else if (restore) tick();
   });
 
+  function observeContent() {
+    if (!scroller) return;
+    for (const node of scroller.querySelectorAll(MESSAGE)) resize.observe(node);
+    for (const node of scroller.children) resize.observe(node);
+  }
+
   function bind(el) {
     const target = node => node === document.scrollingElement ? document : node;
     target(scroller)?.removeEventListener('scroll', onScroll);
@@ -328,6 +299,8 @@
     if (!el) return;
     target(el).addEventListener('scroll', onScroll, { passive: true });
     resize.observe(el);
+    observeContent();
+    if (!restore) AppState.set('IDLE');
     if (restore) {
       restore.started = restore.holdUntil = 0;
       restore.nudged = -1;
@@ -340,18 +313,15 @@
     if (currentId() !== id) return navigate();
     if (!id) return;
     // A router may change the URL seconds before replacing the old turns.
-    if (previousMarker?.isConnected && performance.now() < waitUntil) {
-      scheduleSearch();
-      return;
-    }
+    if (previousMarker?.isConnected) return;
     previousMarker = null;
-    const el = findScroller();
+    const el = DomLocatorStrategy.findScroller();
     if (el !== scroller) {
       flush();
       bind(null);
-      if (!restore) beginRestore(read(POSITIONS)[id]);
+      if (!restore) beginRestore(StorageRepo.getLastPosition(id));
       bind(el);
-    } else if (restore && el) tick();
+    } else if (restore && el) { observeContent(); tick(); }
   }
 
   function scheduleSearch() {
@@ -364,7 +334,7 @@
     flush();
     cancelRestore();
     previousMarker = next && marker;
-    waitUntil = performance.now() + 2200;
+    AppState.set('SWITCHING_CHAT');
     bind(null);
     clearTimeout(searchTimer);
     searchTimer = null;
@@ -377,7 +347,7 @@
     if (ui) ui.host.hidden = !id && !(landing && Object.keys(read(BOOKMARKS)).length);
     if (!id) return;
     const mark = requestedMark(id);
-    beginRestore(mark || read(POSITIONS)[id], Boolean(mark));
+    beginRestore(mark || StorageRepo.getLastPosition(id), Boolean(mark));
     scheduleSearch();
   }
 
@@ -468,14 +438,11 @@
       if (ui && !ui.host.isConnected) document.body.append(ui.host);
       if (id !== currentId()) navigate();
       else if (!scroller?.isConnected || restore) scheduleSearch();
-    }).observe(document.body, { childList: true, subtree: true });
-    // Fallback for isolated worlds, delayed layout and initially hidden lists.
-    setInterval(() => {
-      if (currentId() !== id) navigate();
-      else if (id && !document.hidden && (!scroller?.clientHeight ||
-        scroller.scrollHeight <= scroller.clientHeight)) scheduleSearch();
-    }, 1000);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'aria-busy'] });
+
   }
+
+  const DomAndRouteObserver = { start: listen };
 
   function addBookmarks() {
     const host = document.createElement('div');
@@ -600,13 +567,8 @@
       if (focus) toggle.focus();
     }
     function update(chat, fn) {
-      const data = read(BOOKMARKS);
-      const items = data[chat]?.items || [];
-      const error = fn(items);
+      const error = StorageRepo.changeBookmarks(chat, fn);
       if (error) return void (status.textContent = error);
-      if (items.length) data[chat] = { items, updatedAt: Date.now() };
-      else delete data[chat];
-      if (!store(BOOKMARKS, data)) return void (status.textContent = 'Không thể lưu thay đổi.');
       input.value = '';
       render();
       return true;
@@ -668,7 +630,7 @@
     }
     form.onsubmit = e => {
       e.preventDefault();
-      const point = scroller && measure(scroller);
+      const point = AppState.phase === 'IDLE' && scroller && measure(scroller);
       if (!point) return void (status.textContent = 'Chưa tìm thấy vùng cuộn.');
       const saved = update(id, items => {
         if (items.length >= MAX_MARKS) return 'Hãy xóa một dấu trước khi lưu thêm.';
@@ -688,6 +650,6 @@
 
   cleanupOldData();
   if (SHOW_BOOKMARKS) ui = addBookmarks();
-  listen();
+  DomAndRouteObserver.start();
   navigate();
 })();
