@@ -92,6 +92,38 @@
       range, width: el.clientWidth, height: el.clientHeight };
   }
 
+  // Anchor a visible text block rather than relying on the total chat height.
+  function blocks(el) {
+    return [...el.querySelectorAll('p, li, pre, h1, h2, h3, h4, user-query, model-response')]
+      .filter(n => n.closest(MESSAGE) && !n.closest(EXCLUDE) && n.getClientRects().length);
+  }
+
+  const blockText = n => n.textContent.trim().replace(/\s+/g, ' ').slice(0, 180);
+
+  function captureAnchor(el) {
+    const y = el.getBoundingClientRect().top + 24;
+    const nodes = blocks(el);
+    const n = nodes.find(n => {
+      const r = n.getBoundingClientRect();
+      return r.top <= y && r.bottom > y && blockText(n) &&
+        !n.querySelector('p, li, pre, h1, h2, h3, h4');
+    });
+    if (!n) return null;
+    const text = blockText(n);
+    const matches = nodes.filter(x => x.tagName === n.tagName && blockText(x) === text);
+    return { text, tag: n.tagName, occurrence: matches.indexOf(n),
+      count: matches.length, offset: n.getBoundingClientRect().top - el.getBoundingClientRect().top };
+  }
+
+  function anchorTarget(el, anchor) {
+    if (!anchor?.text) return null;
+    const matches = blocks(el).filter(n => n.tagName === anchor.tag && blockText(n) === anchor.text);
+    if (matches.length !== anchor.count) return null;
+    const n = matches[anchor.occurrence];
+    return n ? el.scrollTop + n.getBoundingClientRect().top -
+      el.getBoundingClientRect().top - anchor.offset : null;
+  }
+
   function discard() {
     clearTimeout(saveTimer);
     pending = null;
@@ -159,11 +191,18 @@
     const age = now - state.started;
     const resized = p.width && (Math.abs(el.clientWidth - p.width) > 8 ||
       Math.abs(el.clientHeight - p.height) > 8);
-    const missing = !resized &&
+    const missing = (!resized || state.fromMark) &&
       (range + 0.5 < p.scrollTop || (p.range && range + 64 < p.range));
     const go = top => el.scrollTo({ top, behavior: 'instant' });
 
-    if (missing && age < 5500) {
+    const anchored = state.fromMark ? anchorTarget(el, p.anchor) : null;
+    const waitingAnchor = state.fromMark && p.anchor && anchored === null;
+    if (state.fromMark && (waitingAnchor || (missing && anchored === null)) && age >= 12000) {
+      cancelRestore();
+      ui?.feedback('error', 'Không tìm thấy vị trí đã lưu');
+      return;
+    }
+    if ((waitingAnchor || (missing && anchored === null)) && age < (state.fromMark ? 12000 : 5500)) {
       // Lazy loaders may need a scroll event even when a list starts at 0.
       if (el.scrollTop <= 0 && state.nudged !== range) {
         state.nudged = range;
@@ -171,16 +210,21 @@
       } else if (el.scrollTop > 0) go(0);
       state.holdUntil = 0;
     } else {
-      const target = resized || missing ? range * clamp(p.scrollRatio) : p.scrollTop;
+      const target = clamp(anchored ?? (resized || missing ? range * clamp(p.scrollRatio) : p.scrollTop), range);
+      if (state.fromMark && (state.lastRange !== range || Math.abs((state.lastTarget ?? -100) - target) > 1)) {
+        state.holdUntil = 0;
+        state.lastRange = range;
+        state.lastTarget = target;
+      }
       if (Math.abs(el.scrollTop - target) > 0.5) go(target);
-      if (!state.holdUntil) state.holdUntil = now + HOLD;
+      if (!state.holdUntil) state.holdUntil = now + (state.fromMark ? 3000 : HOLD);
       // Confirm the actual scroll position on a subsequent pass, after layout.
-      if (state.fromMark && !state.arrived && now >= state.holdUntil - HOLD + 120 &&
+      if (state.fromMark && !state.arrived && now >= state.holdUntil &&
           Math.abs(el.scrollTop - target) <= 1) {
         state.arrived = true;
         ui?.feedback('done', resized || missing ? 'Đã đến dấu theo tỷ lệ cuộn' : 'Đã đến dấu trang');
       }
-      if (now >= state.holdUntil || age > 9000) {
+      if (now >= state.holdUntil || age > (state.fromMark ? 15000 : 9000)) {
         cancelRestore();
         if (state.fromMark && !state.arrived) ui?.feedback('error', 'Không tới được dấu trang');
         if (state.fromMark && state.arrived) {
@@ -575,7 +619,7 @@
       const saved = update(id, items => {
         if (items.length >= MAX_MARKS) return 'Hãy xóa một dấu trước khi lưu thêm.';
         const name = input.value.trim() || 'Vị trí ' + new Date().toLocaleTimeString('vi-VN');
-        items.unshift({ ...point, name, prefix: appPrefix() });
+        items.unshift({ ...point, anchor: captureAnchor(scroller), name, prefix: appPrefix() });
       });
       if (saved) feedback('done', 'Đã lưu dấu trang');
     };
