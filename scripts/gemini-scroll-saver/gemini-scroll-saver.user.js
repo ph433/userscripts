@@ -25,7 +25,6 @@
   const MAX_CHATS = 200;
   const MAX_MARKS = 20;
   const TTL = 30 * 86400000;
-  const DEBOUNCE = 500;
   const LIST = 'infinite-scroller, [data-test-id="chat-history"]';
   const MESSAGE = 'user-query, model-response, message-content, .conversation-container, [data-test-id="conversation-turn"]';
   const EXCLUDE = 'aside, nav, [role="navigation"], mat-sidenav, bard-sidenav, conversations-list, rich-textarea';
@@ -36,8 +35,8 @@
   let scroller = null;
   let marker, previousMarker;
   const AppState = { phase: 'INIT', set(phase) { this.phase = phase; } };
-  let pending, saveTimer, searchTimer, retryTimer, restore, ui;
-  let manualUntil = 0;
+  let pending, searchTimer, restore, ui;
+  let manual = false;
   let dragging = false;
   let warned = false;
 
@@ -144,7 +143,6 @@
   }
 
   function discard() {
-    clearTimeout(saveTimer);
     pending = null;
   }
 
@@ -156,15 +154,15 @@
     StorageRepo.saveLastPosition(chat, point);
   }
 
+  function onScrollEnd() { flush(); manual = false; }
+
   function onScroll() {
-    if (AppState.phase !== 'IDLE' || !id || currentId() !== id || (!dragging && performance.now() > manualUntil)) return;
+    if (AppState.phase !== 'IDLE' || !id || currentId() !== id || (!dragging && !manual)) return;
     const point = measure(scroller);
     if (!point) return;
     point.anchor = captureAnchor(scroller);
-    manualUntil = performance.now() + 300;
     pending = { chat: id, point };
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(flush, DEBOUNCE);
+    if (!('onscrollend' in scroller)) flush();
   }
 
   // Only a short-lived mark reference crosses the navigation, never the label.
@@ -181,7 +179,6 @@
   }
 
   function cancelRestore() {
-    clearTimeout(retryTimer);
     if (restore?.frame) cancelAnimationFrame(restore.frame);
     if (restore?.fromMark && !restore.arrived) ui?.feedback();
     restore = null;
@@ -190,7 +187,7 @@
 
   function beginRestore(point, fromMark = false) {
     cancelRestore();
-    manualUntil = 0;
+    manual = false;
     if (!valid(point)) return;
     AppState.set('RESTORING');
     restore = { point, fromMark, nudged: -1 };
@@ -293,11 +290,13 @@
   function bind(el) {
     const target = node => node === document.scrollingElement ? document : node;
     target(scroller)?.removeEventListener('scroll', onScroll);
+    target(scroller)?.removeEventListener('scrollend', onScrollEnd);
     resize.disconnect();
     scroller = el;
     marker = el?.querySelector(MESSAGE);
     if (!el) return;
     target(el).addEventListener('scroll', onScroll, { passive: true });
+    target(el).addEventListener('scrollend', onScrollEnd, { passive: true });
     resize.observe(el);
     observeContent();
     if (!restore) AppState.set('IDLE');
@@ -325,7 +324,7 @@
   }
 
   function scheduleSearch() {
-    if (id && !searchTimer) searchTimer = setTimeout(search, 80);
+    if (id && !searchTimer) searchTimer = requestAnimationFrame(search);
   }
 
   function navigate() {
@@ -336,10 +335,10 @@
     previousMarker = next && marker;
     AppState.set('SWITCHING_CHAT');
     bind(null);
-    clearTimeout(searchTimer);
+    cancelAnimationFrame(searchTimer);
     searchTimer = null;
     dragging = false;
-    manualUntil = 0;
+    manual = false;
     id = next;
     ui?.close();
     ui?.feedback();
@@ -357,7 +356,7 @@
     previousMarker = null;
     discard();
     cancelRestore();
-    manualUntil = 0;
+    manual = false;
     dragging = false;
     const data = read(POSITIONS);
     if (Object.hasOwn(data, id)) {
@@ -370,7 +369,7 @@
   function inputScroll() {
     if (!id || !scroller || currentId() !== id) return;
     cancelRestore();
-    manualUntil = performance.now() + 850;
+    manual = true;
   }
 
   function inside(event) {
@@ -480,8 +479,10 @@
       @keyframes jump-loading{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
       .toggle[data-state=done]{background:#14774f;color:white;border-color:#14774f}
       .toggle[data-state=error]{background:#b52d29;color:white;border-color:#b52d29}
+      .toggle[data-state=done],.toggle[data-state=error]{animation:feedback-life 1.6s linear}
+      @keyframes feedback-life{from{opacity:1}to{opacity:1}}
       @media(prefers-reduced-motion:no-preference){
-        .toggle[data-state=done]{animation:pop .34s ease-out}
+        .toggle[data-state=done]{animation:pop .34s ease-out,feedback-life 1.6s linear}
         .toggle[data-state=done] path{stroke-dasharray:25;animation:check .32s ease-out}
         @keyframes pop{45%{transform:scale(1.18);box-shadow:0 0 0 6px #16a26926}}
         @keyframes check{from{stroke-dashoffset:25}to{stroke-dashoffset:0}}
@@ -511,6 +512,7 @@
       if (id) input.focus();
       else allTab.focus();
     }, 'toggle');
+    toggle.addEventListener('animationend', e => { if (e.animationName === 'feedback-life') feedback(); });
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', '20');
     svg.setAttribute('height', '20');
@@ -523,9 +525,7 @@
     const live = make('span', root, '', 'sr');
     live.setAttribute('role', 'status');
     const icon = path.getAttribute('d');
-    let feedbackTimer;
     function feedback(state = '', message = '') {
-      clearTimeout(feedbackTimer);
       toggle.dataset.state = state;
       toggle.title = message || 'Dấu trang';
       live.textContent = message;
@@ -541,7 +541,7 @@
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
       if (state === 'waiting') toggle.title = message + ' (bấm để hủy)';
-      else if (state) feedbackTimer = setTimeout(() => feedback(), 1600);
+
     }
     const panel = make('section', root);
     const head = make('header', panel, 'Dấu trang');
