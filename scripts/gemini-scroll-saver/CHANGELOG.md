@@ -1,5 +1,10 @@
 # Lịch sử thay đổi
 
+## 1.1.1
+
+- Chuyển các bộ đếm thời gian sang `scrollend`, `animationend` và `requestAnimationFrame`.
+- Sửa lỗi không ghi phản hồi khi khôi phục tự động, giữ vị trí khi trang tự cuộn xuống cuối, hỗ trợ fallback theo tỷ lệ khi lịch sử ngắn lại hoặc đổi chiều cao.
+
 ## 1.1.0
 
 - Mở bảng dấu trang ở chế độ **Tất cả**. Chọn **Chat này** để chỉ thấy dấu của cuộc trò chuyện hiện tại.

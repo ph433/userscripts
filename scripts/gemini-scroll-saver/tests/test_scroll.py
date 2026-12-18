@@ -63,10 +63,8 @@ with sync_playwright() as pw:
     page.mouse.wheel(0, -1500)
     wait(250)
     at(2500)
-    assert not read()
-    wait(400)
     assert read()["a_1-x"]["scrollRatio"] == 0.625
-    ok("Account URL, real wheel, 500 ms debounce, sidebar ignored")
+    ok("Account URL, real wheel, scrollend save, sidebar ignored")
     boot()
     at(2500)
     for i in range(3):
@@ -165,9 +163,10 @@ with sync_playwright() as pw:
     ok("Storage cleanup and 200-entry limit")
     count = ev("writes")
     ev(
-        """async()=>{for(let i=0;i<65;i++){feed.dispatchEvent(new WheelEvent('wheel',{deltaY:1,bubbles:true}));feed.scrollTo({top:50*i,behavior:'instant'});await new Promise(requestAnimationFrame)}}"""
+        """async()=>{for(let i=0;i<65;i++){feed.dispatchEvent(new WheelEvent('wheel',{deltaY:1,bubbles:true}));feed.scrollTo({top:50*i});await new Promise(requestAnimationFrame)}}"""
     )
-    wait(620)
+    page.wait_for_function("() => feed.scrollTop === 3200")
+    wait(250)
     assert ev("writes") == count + 1 and read()["benchmark"]["scrollTop"] == 3200
     ok("65 animation frames, one storage write")
     seed({"reuse": point(2075)})

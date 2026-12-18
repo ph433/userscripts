@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.1.0
+// @version      1.1.1
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
@@ -157,7 +157,12 @@
   function onScrollEnd() { flush(); manual = false; }
 
   function onScroll() {
-    if (AppState.phase !== 'IDLE' || !id || currentId() !== id || (!dragging && !manual)) return;
+    if (!id || currentId() !== id) return;
+    if (restore && !manual && !dragging && AppState.phase !== 'SWITCHING_CHAT') {
+      if (Math.abs(scroller.scrollTop - (restore.lastTarget ?? -100)) > 1) tick();
+      return;
+    }
+    if (AppState.phase !== 'IDLE' || (!dragging && !manual)) return;
     const point = measure(scroller);
     if (!point) return;
     point.anchor = captureAnchor(scroller);
@@ -200,11 +205,14 @@
     if (state.frame) cancelAnimationFrame(state.frame);
     const p = state.point;
     const range = el.scrollHeight - el.clientHeight;
+    if (range > 0 && !state.started) state.started = performance.now();
     const anchor = anchorTarget(el, p.anchor);
-    const resized = p.width && Math.abs(el.clientWidth - p.width) > 8;
+    const resized = p.width && (Math.abs(el.clientWidth - p.width) > 8 ||
+      (p.height && Math.abs(el.clientHeight - p.height) > 8));
     const missing = p.anchor ? anchor === null :
       !resized && (range + 0.5 < p.scrollTop || (p.range && range + 64 < p.range));
-    if (range <= 0 || missing) {
+    const waiting = range <= 0 || (missing && (state.fromMark || !state.started || performance.now() - state.started < 5500));
+    if (waiting) {
       if (state.arrived && state.fromMark) ui?.feedback('waiting', 'Đang tìm lại vị trí…');
       state.arrived = false;
       state.stable = 0;
@@ -214,9 +222,10 @@
         if (el.scrollTop === 1) el.scrollTo({top: 0, behavior: 'instant'});
       }
       AppState.set('RESTORING');
+      if (range > 0 && !state.fromMark) state.frame = requestAnimationFrame(tick);
       return;
     }
-    const target = clamp(anchor ?? (resized ? range * clamp(p.scrollRatio) : p.scrollTop), range);
+    const target = clamp(anchor ?? (resized || missing ? range * clamp(p.scrollRatio) : p.scrollTop), range);
     const actual = el.scrollTop;
     if (Math.abs(actual - target) > 1) {
       AppState.set('RESTORING');
@@ -239,9 +248,11 @@
       if (state.stable >= 3 && !state.arrived) {
         state.arrived = true;
         AppState.set('IDLE');
-        if (state.fromMark) ui?.feedback('done', 'Đã đến dấu trang');
-        const point = measure(el);
-        if (point) { pending = {chat: id, point}; flush(); }
+        if (state.fromMark) {
+          ui?.feedback('done', 'Đã đến dấu trang');
+          const point = measure(el);
+          if (point) { pending = {chat: id, point}; flush(); }
+        }
       }
     }
     // Continue correcting late layout changes until the user takes control.

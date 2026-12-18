@@ -106,6 +106,7 @@ with sync_playwright() as pw:
     toggle.click()
     page.get_by_label("Đến Anchor").click()
     page.wait_for_url(base + "/u/2/app/anchor")
+    page.wait_for_function("() => document.getElementById('spacer')?.style.height === '1700px'")
     expect(toggle).to_have_attribute("data-state", "done", timeout=8000)
     assert abs(page.evaluate("feed.scrollTop") - 1750) <= 1
     assert not errors, errors
