@@ -1,5 +1,9 @@
 # Lịch sử thay đổi
 
+## 1.1.2
+
+- Giảm tải `MutationObserver` sau khi đã khôi phục xong và giới hạn thời gian chờ `previousMarker` khi SPA tái sử dụng node.
+
 ## 1.1.1
 
 - Chuyển các bộ đếm thời gian sang `scrollend`, `animationend` và `requestAnimationFrame`.

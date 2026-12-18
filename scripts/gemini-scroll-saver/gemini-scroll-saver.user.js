@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.1.1
+// @version      1.1.2
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
@@ -36,6 +36,7 @@
   let marker, previousMarker;
   const AppState = { phase: 'INIT', set(phase) { this.phase = phase; } };
   let pending, searchTimer, restore, ui;
+  let waitUntil = 0;
   let manual = false;
   let dragging = false;
   let warned = false;
@@ -323,7 +324,10 @@
     if (currentId() !== id) return navigate();
     if (!id) return;
     // A router may change the URL seconds before replacing the old turns.
-    if (previousMarker?.isConnected) return;
+    if (previousMarker?.isConnected && performance.now() < waitUntil) {
+      scheduleSearch();
+      return;
+    }
     previousMarker = null;
     const el = DomLocatorStrategy.findScroller();
     if (el !== scroller) {
@@ -344,6 +348,7 @@
     flush();
     cancelRestore();
     previousMarker = next && marker;
+    waitUntil = performance.now() + 2200;
     AppState.set('SWITCHING_CHAT');
     bind(null);
     cancelAnimationFrame(searchTimer);
@@ -447,8 +452,8 @@
     new MutationObserver(() => {
       if (ui && !ui.host.isConnected) document.body.append(ui.host);
       if (id !== currentId()) navigate();
-      else if (!scroller?.isConnected || restore) scheduleSearch();
-    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'aria-busy'] });
+      else if (!scroller?.isConnected || (restore && !restore.arrived)) scheduleSearch();
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'aria-busy'] });
 
   }
 
