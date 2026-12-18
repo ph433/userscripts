@@ -21,7 +21,7 @@ Mỗi thư mục trong `scripts/` dùng một mã định danh viết thường,
 
 ## Thiết lập kiểm thử
 
-Từ thư mục gốc của kho, chạy `python -m venv .venv`. Kích hoạt môi trường bằng `.\\.venv\\Scripts\\Activate.ps1` trên PowerShell hoặc `source .venv/bin/activate` trên macOS và Linux.
+Từ thư mục gốc của kho, chạy `python -m venv .venv`. Kích hoạt môi trường bằng `.\.venv\Scripts\Activate.ps1` trên PowerShell hoặc `source .venv/bin/activate` trên macOS và Linux.
 
 ```bash
 python -m pip install -r requirements-dev.txt
