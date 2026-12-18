@@ -68,7 +68,9 @@ git push origin gemini-scroll-saver/v1.0.1
 
 Kiểm tra mục Actions và Releases trên GitHub. Mỗi bản phát hành gồm tệp `.user.js`, ZIP chỉ chứa mã cài đặt cùng hai tài liệu của script và `SHA256SUMS`. Khi cần kiểm tra tệp đã tải, tính SHA-256 bằng `Get-FileHash` trên PowerShell hoặc `sha256sum` trên Linux và đối chiếu với `SHA256SUMS`.
 
-Nếu Actions không chạy, hãy kiểm tra tag, xác nhận các tệp được xây dựng từ đúng commit, rồi tạo release thủ công bằng GitHub CLI đã đăng nhập.
+Nếu tác vụ phát hành bị gián đoạn trước khi tạo release, vào **Actions → Userscripts → Run workflow**, chọn nhánh `main` và nhập tag đã có vào `release_tag`. GitHub sẽ kiểm thử và đóng gói từ chính commit của tag. Để trống trường này nếu chỉ muốn kiểm thử.
+
+Nếu cần phát hành bằng GitHub CLI đã đăng nhập, hãy xác nhận các tệp được xây dựng từ đúng commit trước khi chạy lệnh sau.
 
 ```bash
 gh release create gemini-scroll-saver/v1.0.1 --verify-tag --title "Gemini Scroll Position Saver 1.0.1" --notes-file scripts/gemini-scroll-saver/CHANGELOG.md dist/gemini-scroll-saver/gemini-scroll-saver.user.js dist/gemini-scroll-saver/gemini-scroll-saver.zip dist/gemini-scroll-saver/SHA256SUMS

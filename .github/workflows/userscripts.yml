@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing tag to test and publish (leave empty for tests only)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -19,6 +24,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -40,7 +46,11 @@ jobs:
 
   release:
     needs: test
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -49,17 +59,18 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - name: Verify tag and build only the tagged script
-        run: python3 tools/manage.py build --tag "$GITHUB_REF_NAME"
+        run: python3 tools/manage.py build --tag "$RELEASE_TAG"
       - name: Publish verified assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id="${GITHUB_REF_NAME%/*}"
+          id="${RELEASE_TAG%/*}"
           (cd "dist/$id" && sha256sum --check SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "$GITHUB_REF_NAME" --notes-file "scripts/$id/CHANGELOG.md" \
+          gh release create "$RELEASE_TAG" --verify-tag \
+            --title "$RELEASE_TAG" --notes-file "scripts/$id/CHANGELOG.md" \
             "dist/$id/$id.user.js" "dist/$id/$id.zip" "dist/$id/SHA256SUMS"
