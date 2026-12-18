@@ -29,6 +29,33 @@ class RepositoryTest(unittest.TestCase):
             manage.create("alpha", "Duplicate", "https://example.com/*")
         self.assertEqual(manage.check("alpha"), "0.1.0")
 
+    def test_update_urls_follow_script_id(self):
+        manage.create("reader-mode", "Reader Mode", "https://example.org/*")
+        for slug in ("alpha", "reader-mode"):
+            path = manage.SCRIPTS / slug / f"{slug}.user.js"
+            url = f"https://raw.githubusercontent.com/ph433/userscripts/main/scripts/{slug}/{slug}.user.js"
+            header = path.read_text(encoding="utf-8").split("// ==/UserScript==")[0]
+            for key in ("updateURL", "downloadURL"):
+                self.assertIn(f"// @{key} {url}", " ".join(header.split()))
+            manage.check(slug)
+
+    def test_reject_bad_update_sources(self):
+        path = manage.SCRIPTS / "alpha" / "alpha.user.js"
+        source = path.read_text(encoding="utf-8")
+        for key in ("updateURL", "downloadURL"):
+            line = next(s for s in source.splitlines() if s.startswith(f"// @{key}"))
+            for replacement in (
+                "",
+                line + "\n" + line,
+                line.replace("alpha", "beta"),
+                line.replace("https:", "http:"),
+                line + chr(92),
+            ):
+                with self.subTest(key=key, replacement=replacement):
+                    path.write_text(source.replace(line, replacement), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, key):
+                        manage.check("alpha")
+
     def test_release_tag(self):
         for invalid in ("alpha/v0.2.0", "beta/v0.1.0", "v0.1.0"):
             with self.assertRaises(ValueError):

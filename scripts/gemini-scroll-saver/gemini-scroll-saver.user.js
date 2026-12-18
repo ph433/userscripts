@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.0.0
+// @version      1.0.1
+// @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
+// @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
 // @match        https://gemini.google.com/*
 // @grant        GM_setValue

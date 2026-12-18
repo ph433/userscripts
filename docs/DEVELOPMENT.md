@@ -19,6 +19,12 @@ docs/
 
 Mỗi thư mục trong `scripts/` dùng một mã định danh viết thường, ví dụ `gemini-scroll-saver`. Tệp cài đặt cùng tên là mã nguồn duy nhất. Công cụ đóng gói sao chép nguyên vẹn tệp này. Thư mục `demo/` và `tests/` là tùy chọn. Các tệp `tests/test_*.py` chạy theo thứ tự tên.
 
+## Nguồn cập nhật
+
+Lệnh `new` điền cả `@updateURL` và `@downloadURL` theo đường dẫn GitHub Raw của từng tệp trên `main`. Lệnh `check` kiểm tra hai trường này khi đóng gói. Nếu chuyển kho hoặc đổi tên thư mục, cập nhật hàm `update_url` trong `tools/manage.py`, metadata, bài kiểm thử và các liên kết cài đặt. Giữ đường dẫn cũ trong thời gian chuyển đổi để bản đang cài có thể nhận địa chỉ mới.
+
+Khi tăng `@version` trên `main`, tiện ích có thể nhận bản mới ngay cả khi chưa có GitHub Release. Hãy chạy kiểm thử trước khi hợp nhất. Không dùng địa chỉ `releases/latest` chung vì các script phát hành độc lập.
+
 ## Thiết lập kiểm thử
 
 Từ thư mục gốc của kho, chạy `python -m venv .venv`. Kích hoạt môi trường bằng `.\.venv\Scripts\Activate.ps1` trên PowerShell hoặc `source .venv/bin/activate` trên macOS và Linux.

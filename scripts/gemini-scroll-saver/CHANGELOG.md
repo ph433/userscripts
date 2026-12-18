@@ -1,5 +1,10 @@
 # Lịch sử thay đổi
 
+## 1.0.1
+
+- Thêm `@updateURL` và `@downloadURL` trỏ tới tệp GitHub Raw của Gemini Scroll Saver trên nhánh `main`.
+- Giữ nguyên mã xử lý cuộn, dấu trang và quyền truy cập của 1.0.0.
+
 ## 1.0.0
 
 - Ghi vị trí theo ID cuộc trò chuyện và khôi phục sau khi tải lại hoặc đổi chat.

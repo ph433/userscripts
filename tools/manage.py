@@ -26,6 +26,10 @@ def directory(slug):
     return path
 
 
+def update_url(slug):
+    return f"https://raw.githubusercontent.com/ph433/userscripts/main/scripts/{slug}/{slug}.user.js"
+
+
 def create(slug, name, match):
     path = directory(slug)
     if not name.strip() or name.splitlines() != [name]:
@@ -37,6 +41,8 @@ def create(slug, name, match):
 // @name         {name}
 // @namespace    https://github.com/ph433/userscripts/{slug}
 // @version      0.1.0
+// @updateURL    {update_url(slug)}
+// @downloadURL  {update_url(slug)}
 // @description  {name}
 // @match        {match}
 // @grant        none
@@ -78,6 +84,9 @@ def check(slug):
             raise ValueError(f"{slug}: expected one @{key}")
     if not fields.get("match") or not fields.get("grant"):
         raise ValueError(f"{slug}: missing @match or @grant")
+    for key in ("updateURL", "downloadURL"):
+        if fields.get(key) != [update_url(slug)]:
+            raise ValueError(f"{slug}: expected one @{key} pointing to {update_url(slug)}")
     version = fields["version"][0]
     if not re.fullmatch(VERSION, version):
         raise ValueError(f"{slug}: expected @version X.Y.Z")

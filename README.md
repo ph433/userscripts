@@ -10,7 +10,9 @@ Các tiện ích nhỏ cho **Violentmonkey** và **Tampermonkey**. Mỗi script 
 
 1. Cài [Violentmonkey](https://violentmonkey.github.io/get-it/) hoặc [Tampermonkey](https://www.tampermonkey.net/).
 2. Chọn liên kết cài đặt ở bảng trên. Kiểm tra tên miền và các quyền được yêu cầu, rồi chọn **Install**. Nếu trình duyệt chỉ hiển thị văn bản, hãy sao chép toàn bộ mã vào một script mới trong tiện ích và lưu.
-3. Tải lại trang mà script hỗ trợ. Để dùng một phiên bản cố định, tải tệp `.user.js` từ [Releases](https://github.com/ph433/userscripts/releases).
+3. Tải lại trang mà script hỗ trợ. Tiện ích có thể kiểm tra phiên bản và tải mã từ nhánh `main` theo lịch cập nhật của bạn.
+
+Để giữ một phiên bản cố định, tải tệp `.user.js` từ [Releases](https://github.com/ph433/userscripts/releases) và tắt cập nhật tự động cho riêng script đó.
 
 ## Phát triển trên máy cá nhân
 

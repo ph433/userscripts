@@ -5,9 +5,12 @@ Userscript dành cho Violentmonkey và Tampermonkey trên https://gemini.google.
 ## Cài đặt
 
 1. Cài [Violentmonkey](https://violentmonkey.github.io/get-it/) hoặc [Tampermonkey](https://www.tampermonkey.net/). Chỉ bật một bản script trong một tiện ích.
-2. Mở tệp `gemini-scroll-saver.user.js` bằng trình soạn thảo văn bản, chọn tất cả và sao chép.
-3. Bấm biểu tượng tiện ích, chọn tạo script mới. Xóa toàn bộ mã mẫu, dán mã vừa sao chép và lưu bằng Ctrl+S hoặc ⌘S. Kiểm tra công tắc của script đã bật.
-4. Tải lại tab Gemini. Nếu trình duyệt yêu cầu, vào trang quản lý tiện ích, chọn tiện ích vừa cài, bật quyền chạy userscript và cho phép truy cập gemini.google.com.
+2. [Cài hoặc cập nhật từ GitHub](https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js). Kiểm tra tên và quyền rồi xác nhận trong tiện ích. Nếu trình duyệt chỉ hiện văn bản, hãy sao chép toàn bộ mã vào trình biên tập của tiện ích và lưu.
+3. Tải lại tab Gemini. Nếu trình duyệt yêu cầu, vào trang quản lý tiện ích, chọn tiện ích vừa cài, bật quyền chạy userscript và cho phép truy cập gemini.google.com.
+
+## Cập nhật
+
+Từ bản 1.0.1, tiện ích kiểm tra phiên bản và tải mã từ cùng một tệp trên nhánh `main`. Bật kiểm tra cập nhật trong trình quản lý userscript để nhận phiên bản mới theo lịch của tiện ích. Nếu đang dùng 1.0.0, hãy thử kiểm tra cập nhật thủ công. Nếu tiện ích chưa nhận bản mới, mở liên kết cài đặt ở trên và cập nhật bản hiện tại. Không cần gỡ bản cũ. Sao lưu các chỉnh sửa mã cá nhân trước khi cập nhật.
 
 ## Thử ngay trên Gemini
 
