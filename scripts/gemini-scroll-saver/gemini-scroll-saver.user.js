@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.0.1
+// @version      1.1.0
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
@@ -20,6 +20,8 @@
   const SHOW_BOOKMARKS = true;
   const POSITIONS = 'gemini_scroll_data';
   const BOOKMARKS = 'gemini_scroll_bookmarks';
+  const JUMP = 'gemini_scroll_pending_jump';
+  const appPrefix = () => (location.pathname.match(/^\/(?:u\/\d+\/)?app(?=\/|$)/)?.[0] || '/app') + '/';
   const MAX_CHATS = 200;
   const MAX_MARKS = 20;
   const TTL = 30 * 86400000;
@@ -115,8 +117,22 @@
     saveTimer = setTimeout(flush, DEBOUNCE);
   }
 
+  // Only a short-lived mark reference crosses the navigation, never the label.
+  function requestedMark(chat) {
+    try {
+      const raw = sessionStorage.getItem(JUMP);
+      if (!raw) return;
+      sessionStorage.removeItem(JUMP);
+      const ref = JSON.parse(raw);
+      if (ref.chat === chat && ref.expires > Date.now()) {
+        return read(BOOKMARKS)[chat]?.items.find(p => p.updatedAt === ref.time);
+      }
+    } catch { /* Normal position restoration still works without session storage. */ }
+  }
+
   function cancelRestore() {
     clearTimeout(retryTimer);
+    if (restore?.fromMark && !restore.arrived) ui?.feedback();
     restore = null;
   }
 
@@ -125,6 +141,7 @@
     manualUntil = 0;
     if (!valid(point)) return;
     restore = { point, fromMark, started: 0, holdUntil: 0, nudged: -1 };
+    if (fromMark) ui?.feedback('waiting', 'Đang tìm vị trí…');
     tick();
   }
 
@@ -157,9 +174,16 @@
       const target = resized || missing ? range * clamp(p.scrollRatio) : p.scrollTop;
       if (Math.abs(el.scrollTop - target) > 0.5) go(target);
       if (!state.holdUntil) state.holdUntil = now + HOLD;
+      // Confirm the actual scroll position on a subsequent pass, after layout.
+      if (state.fromMark && !state.arrived && now >= state.holdUntil - HOLD + 120 &&
+          Math.abs(el.scrollTop - target) <= 1) {
+        state.arrived = true;
+        ui?.feedback('done', resized || missing ? 'Đã đến dấu theo tỷ lệ cuộn' : 'Đã đến dấu trang');
+      }
       if (now >= state.holdUntil || age > 9000) {
         cancelRestore();
-        if (state.fromMark) {
+        if (state.fromMark && !state.arrived) ui?.feedback('error', 'Không tới được dấu trang');
+        if (state.fromMark && state.arrived) {
           const point = measure(el);
           if (point) {
             pending = { chat: id, point };
@@ -252,9 +276,12 @@
     manualUntil = 0;
     id = next;
     ui?.close();
-    if (ui) ui.host.hidden = !id;
+    ui?.feedback();
+    const landing = /^\/(?:u\/\d+\/)?app\/?$/.test(location.pathname);
+    if (ui) ui.host.hidden = !id && !(landing && Object.keys(read(BOOKMARKS)).length);
     if (!id) return;
-    beginRestore(read(POSITIONS)[id]);
+    const mark = requestedMark(id);
+    beginRestore(mark || read(POSITIONS)[id], Boolean(mark));
     scheduleSearch();
   }
 
@@ -342,6 +369,7 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     window.addEventListener('resize', scheduleSearch);
     new MutationObserver(() => {
+      if (ui && !ui.host.isConnected) document.body.append(ui.host);
       if (id !== currentId()) navigate();
       else if (!scroller?.isConnected || restore) scheduleSearch();
     }).observe(document.body, { childList: true, subtree: true });
@@ -384,6 +412,20 @@
       :focus-visible{outline:2px solid var(--blue)}
       .toggle,section{background:var(--bg);border:1px solid var(--line);box-shadow:0 4px 18px #132d5817}
       .toggle{color:var(--blue);display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:50%}
+      .toggle[data-state=done]{background:#14774f;color:white;border-color:#14774f}
+      .toggle[data-state=error]{background:#b52d29;color:white;border-color:#b52d29}
+      @media(prefers-reduced-motion:no-preference){
+        .toggle[data-state=done]{animation:pop .34s ease-out}
+        .toggle[data-state=done] path{stroke-dasharray:25;animation:check .32s ease-out}
+        @keyframes pop{45%{transform:scale(1.18);box-shadow:0 0 0 6px #16a26926}}
+        @keyframes check{from{stroke-dashoffset:25}to{stroke-dashoffset:0}}
+      }
+      .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+      .filters{display:flex;gap:4px;margin:5px 0}
+      .filters button{flex:auto;font-size:13px}
+      .filters [aria-pressed=true]{background:var(--soft);color:var(--blue);font-weight:600}
+      .group{margin:10px 0 2px 8px;color:var(--dim);font-size:12px;font-weight:600}
+      .marks{max-height:42vh;overflow:auto;overscroll-behavior:contain}
       section{position:absolute;right:45px;top:50%;transform:translateY(-50%);width:min(302px,calc(100vw - 78px));max-height:85vh;overflow:auto;border-radius:18px;padding:14px}
       header,form,.row{display:flex;align-items:center;gap:6px}
       header{font-size:16px;font-weight:600;justify-content:space-between}
@@ -397,8 +439,10 @@
       if (!panel.hidden) return close();
       panel.hidden = false;
       toggle.setAttribute('aria-expanded', 'true');
+      showAll = true;
       render();
-      input.focus();
+      if (id) input.focus();
+      else allTab.focus();
     }, 'toggle');
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', '20');
@@ -409,6 +453,33 @@
     path.setAttribute('fill', 'currentColor');
     svg.append(path);
     toggle.append(svg);
+    const live = make('span', root, '', 'sr');
+    live.setAttribute('role', 'status');
+    const icon = path.getAttribute('d');
+    let feedbackTimer;
+    function feedback(state = '', message = '') {
+      clearTimeout(feedbackTimer);
+      toggle.dataset.state = state;
+      toggle.title = message || 'Dấu trang';
+      live.textContent = message;
+      const glyph = {
+        done: 'M4 12.5 9.5 18 20 6',
+        waiting: 'M5 12h.1M12 12h.1M19 12h.1',
+        error: 'M12 5v9M12 19h.1',
+      }[state];
+      path.setAttribute('d', glyph || icon);
+      path.setAttribute('fill', glyph ? 'none' : 'currentColor');
+      path.setAttribute('stroke', glyph ? 'currentColor' : 'none');
+      path.setAttribute('stroke-width', '3');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      if (state === 'waiting') {
+        feedbackTimer = setTimeout(() => {
+          cancelRestore();
+          feedback('error', 'Chưa tìm thấy vùng cuộn');
+        }, 16000);
+      } else if (state) feedbackTimer = setTimeout(() => feedback(), 1600);
+    }
     const panel = make('section', root);
     const head = make('header', panel, 'Dấu trang');
     button(head, '×', 'Đóng', () => close(true));
@@ -419,7 +490,11 @@
     input.maxLength = 60;
     const add = make('button', form, 'Lưu', 'add');
     add.type = 'submit';
-    const list = make('div', panel);
+    let showAll = true;
+    const filters = make('div', panel, '', 'filters');
+    const allTab = button(filters, 'Tất cả', 'Tất cả', () => { showAll = true; render(); });
+    const hereTab = button(filters, 'Chat này', 'Chat này', () => { showAll = false; render(); });
+    const list = make('div', panel, '', 'marks');
     const status = make('p', panel);
     status.setAttribute('role', 'status');
     function close(focus = false) {
@@ -428,47 +503,81 @@
       input.value = '';
       if (focus) toggle.focus();
     }
-    function update(fn) {
+    function update(chat, fn) {
       const data = read(BOOKMARKS);
-      const items = data[id]?.items || [];
+      const items = data[chat]?.items || [];
       const error = fn(items);
       if (error) return void (status.textContent = error);
-      if (items.length) data[id] = { items, updatedAt: Date.now() };
-      else delete data[id];
+      if (items.length) data[chat] = { items, updatedAt: Date.now() };
+      else delete data[chat];
       if (!store(BOOKMARKS, data)) return void (status.textContent = 'Không thể lưu thay đổi.');
       input.value = '';
       render();
+      return true;
+    }
+    function jumpTo(chat, point) {
+      flush();
+      if (chat === currentId()) {
+        close();
+        beginRestore(point, true);
+        return;
+      }
+      if (!/^[a-zA-Z0-9_-]+$/.test(chat)) return;
+      const prefix = /^\/(?:u\/\d+\/)?app\/$/.test(point.prefix) ? point.prefix : appPrefix();
+      try {
+        sessionStorage.setItem(JUMP, JSON.stringify({
+          chat, time: point.updatedAt, expires: Date.now() + 60000,
+        }));
+        location.assign(prefix + chat);
+      } catch {
+        status.textContent = 'Không thể mở dấu trong chat khác trên tab này.';
+      }
     }
     function render() {
       list.replaceChildren();
-      const items = read(BOOKMARKS)[id]?.items || [];
-      for (const p of items) {
-        const row = make('div', list, '', 'row');
-        const name = p.name || 'Vị trí đã lưu';
-        const jump = button(row, '', 'Đến ' + name, () => {
-          flush();
-          beginRestore(p, true);
-          close();
-        }, 'jump');
-        make('span', jump, name);
-        make('small', jump, Math.round(p.scrollRatio * 100) + '%');
-        button(row, '×', 'Xóa ' + name, () => update(all => {
-          const index = all.findIndex(x => x.updatedAt === p.updatedAt);
-          if (index >= 0) all.splice(index, 1);
-        }), 'remove');
+      list.scrollTop = 0;
+      form.hidden = !id;
+      filters.hidden = !id;
+      allTab.setAttribute('aria-pressed', String(showAll));
+      hereTab.setAttribute('aria-pressed', String(!showAll));
+      const data = read(BOOKMARKS);
+      const groups = Object.entries(data)
+        .filter(([chat]) => showAll || chat === id)
+        .sort(([a, left], [b, right]) => Number(b === id) - Number(a === id) ||
+          right.updatedAt - left.updatedAt);
+      let total = 0;
+      for (const [chat, { items }] of groups) {
+        if (showAll) {
+          const label = chat === id ? 'Chat này' : 'Chat · ' + chat.slice(-8);
+          make('div', list, label, 'group');
+        }
+        total += items.length;
+        for (const p of items) {
+          const row = make('div', list, '', 'row');
+          const name = p.name || 'Vị trí đã lưu';
+          const jump = button(row, '', 'Đến ' + name, () => jumpTo(chat, p), 'jump');
+          make('span', jump, name);
+          make('small', jump, Math.round(p.scrollRatio * 100) + '%');
+          button(row, '×', 'Xóa ' + name, () => update(chat, all => {
+            const index = all.findIndex(x => x.updatedAt === p.updatedAt);
+            if (index >= 0) all.splice(index, 1);
+          }), 'remove');
+        }
       }
-      status.textContent = items.length ? items.length + '/' + MAX_MARKS + ' dấu trong cuộc trò chuyện này' :
-        'Cuộn đến đoạn cần nhớ rồi chọn Lưu.';
+      status.textContent = !total ? (id ? 'Cuộn đến đoạn cần nhớ rồi chọn Lưu.' : 'Chưa có dấu trang.') :
+        showAll ? total + ' dấu trong ' + groups.length + ' cuộc trò chuyện' :
+        total + '/' + MAX_MARKS + ' dấu trong cuộc trò chuyện này';
     }
     form.onsubmit = e => {
       e.preventDefault();
       const point = scroller && measure(scroller);
       if (!point) return void (status.textContent = 'Chưa tìm thấy vùng cuộn.');
-      update(items => {
+      const saved = update(id, items => {
         if (items.length >= MAX_MARKS) return 'Hãy xóa một dấu trước khi lưu thêm.';
         const name = input.value.trim() || 'Vị trí ' + new Date().toLocaleTimeString('vi-VN');
-        items.unshift({ ...point, name });
+        items.unshift({ ...point, name, prefix: appPrefix() });
       });
+      if (saved) feedback('done', 'Đã lưu dấu trang');
     };
     root.addEventListener('keydown', e => {
       e.stopPropagation();
@@ -476,7 +585,7 @@
     });
     close();
     document.body.append(host);
-    return { host, close };
+    return { host, close, feedback };
   }
 
   cleanupOldData();
@@ -484,4 +593,3 @@
   listen();
   navigate();
 })();
-

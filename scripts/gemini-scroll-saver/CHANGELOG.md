@@ -1,5 +1,12 @@
 # Lịch sử thay đổi
 
+## 1.1.0
+
+- Mở bảng dấu trang ở chế độ **Tất cả**. Chọn **Chat này** để chỉ thấy dấu của cuộc trò chuyện hiện tại.
+- Chọn dấu ở chat khác để mở lại đúng cuộc trò chuyện trong cùng tab. Dấu cũ vẫn dùng được.
+- Nút dấu trang hiện dấu ✓ xanh khi lưu thành công hoặc khi đã cuộn đến vị trí đích. Khi chờ tải, nút hiện ba chấm. Nếu không thể cuộn đến đích, nút hiện dấu chấm than.
+- Khôi phục nút nếu giao diện Gemini dựng lại trang và gỡ nút trong lúc chuyển chat.
+
 ## 1.0.1
 
 - Thêm `@updateURL` và `@downloadURL` trỏ tới tệp GitHub Raw của Gemini Scroll Saver trên nhánh `main`.
