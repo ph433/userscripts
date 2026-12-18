@@ -1,0 +1,65 @@
+name: Userscripts
+
+on:
+  push:
+    branches: [main]
+    tags: ['*/v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Validate userscript metadata and packaging
+        run: |
+          python tools/manage.py check
+          python tools/test_manage.py
+      - name: Install browser for integration tests
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+      - name: Test all scripts and demos
+        run: python tools/manage.py test
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Verify tag and build only the tagged script
+        run: python3 tools/manage.py build --tag "$GITHUB_REF_NAME"
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="${GITHUB_REF_NAME%/*}"
+          (cd "dist/$id" && sha256sum --check SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file "scripts/$id/CHANGELOG.md" \
+            "dist/$id/$id.user.js" "dist/$id/$id.zip" "dist/$id/SHA256SUMS"
