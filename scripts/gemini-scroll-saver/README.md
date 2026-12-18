@@ -16,7 +16,7 @@ Từ bản 1.0.1, tiện ích kiểm tra phiên bản và tải mã từ cùng m
 
 Mở nút dấu trang bên phải. **Tất cả** hiện các dấu đã lưu trong trình quản lý userscript này và xếp chat hiện tại lên đầu. **Chat này** chỉ hiện các dấu của cuộc trò chuyện đang mở. Chọn một dấu ở chat khác sẽ chuyển sang chat đó trong cùng tab, nên hãy lưu nội dung đang soạn trước. Bạn cũng có thể mở danh sách ở trang tạo chat nếu đã lưu ít nhất một dấu.
 
-Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi script đã xác nhận vị trí cuộn. Ba chấm báo đang tìm vị trí, dấu chấm than báo không thể tới đích. Nếu bạn bật chế độ giảm chuyển động, nút vẫn đổi biểu tượng và màu.
+Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi script đã xác nhận vị trí cuộn. Ba chấm báo đang mở chat hoặc cuộn tới vị trí đã tìm được. Nếu chat không hiện đoạn chữ đã lưu, script có thể cuộn gần vị trí cũ và hiện dấu ≈ thay vì ✓. Khi chưa có đủ nội dung để cuộn, nút báo chưa tìm thấy; bấm nút hoặc tự cuộn để dừng dò. Nếu bạn bật chế độ giảm chuyển động, nút vẫn đổi biểu tượng và màu.
 
 ## Thử ngay trên Gemini
 
@@ -35,5 +35,5 @@ Script dùng kho dữ liệu của tiện ích. Script có thể lưu cục bộ
 - Có thể xóa hai khóa trên trong mục lưu trữ của script nếu tiện ích hỗ trợ. Tắt script chỉ ngừng chạy, không xóa dữ liệu đã lưu.
 - Khi chuyển đến dấu ở chat khác, script tạm ghi ID chat và thời điểm của dấu vào `sessionStorage` của tab. Tham chiếu được lấy ra và xóa khi script đọc nó. Tên dấu và tọa độ ở lại trong kho của tiện ích.
 - Vị trí được ghi theo sự kiện kết thúc cuộn, hoặc ngay khi cuộn nếu trình duyệt không hỗ trợ sự kiện này. Vị trí chờ ghi cũng được lưu khi rời chat, ẩn tab hoặc tải lại. Script theo dõi nội dung và kích thước trong lúc khôi phục, không đoán thời gian tải bằng bộ hẹn giờ. Dấu ✓ xác nhận vị trí hiện tại, không có nghĩa là Gemini đã tải xong mọi nội dung.
-- Tọa độ có thể lệch khi Gemini thay đổi bố cục, chỉ dựng một phần lịch sử, tải ảnh chậm hoặc sửa nội dung phía trên. Nếu đoạn chữ làm mốc biến mất, script có thể tiếp tục chờ; thao tác cuộn sẽ dừng khôi phục. Cấu trúc DOM của Gemini có thể thay đổi. Khi cần cập nhật bộ chọn, kiểm tra các hằng LIST, MESSAGE và COMPOSER.
+- Tọa độ có thể lệch khi Gemini thay đổi bố cục, chỉ dựng một phần lịch sử, tải ảnh chậm hoặc sửa nội dung phía trên. Khi đang dò dấu trang, nếu đoạn chữ xuất hiện sau thì script có thể cuộn lại đúng chỗ. Vị trí gần đúng không ghi đè dấu trang. Cấu trúc DOM của Gemini có thể thay đổi. Khi cần cập nhật bộ chọn, kiểm tra các hằng LIST, MESSAGE và COMPOSER.
 - Bản thử trên trang cài đặt dùng hai bài đọc mẫu và bộ nhớ cục bộ riêng. Dữ liệu thử không chuyển qua Gemini.

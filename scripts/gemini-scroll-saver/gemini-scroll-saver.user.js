@@ -202,6 +202,15 @@
     tick();
   }
 
+  function reportMissingMark(state, approximate = false) {
+    if (!state?.fromMark) return;
+    const status = approximate ? 'approx' : 'pending';
+    if (state.missingStatus === status) return;
+    state.missingStatus = status;
+    ui?.feedback(status, approximate ? 'Đã cuộn gần dấu trang; chưa thấy đoạn chữ đã lưu' :
+      'Chưa tìm thấy vị trí dấu trang');
+  }
+
   // Bookmark jumps follow actual content/layout, not a network deadline.
   function tickMark(state, el) {
     if (state.frame) cancelAnimationFrame(state.frame);
@@ -211,19 +220,37 @@
     const anchor = anchorTarget(el, p.anchor);
     const resized = (p.width && Math.abs(el.clientWidth - p.width) > 8) ||
       (p.height && Math.abs(el.clientHeight - p.height) > 8);
-    const missing = p.anchor ? anchor === null :
-      !resized && (range + 0.5 < p.scrollTop || (p.range && range + 64 < p.range));
+    const hasRange = range > 0 &&
+      (resized || (range + 0.5 >= p.scrollTop && (!p.range || range + 64 >= p.range)));
+    const missing = p.anchor ? anchor === null : !hasRange;
     if (range <= 0 || missing) {
-      if (state.arrived && state.fromMark) ui?.feedback('waiting', 'Đang tìm lại vị trí…');
       state.arrived = false;
       state.stable = 0;
+      AppState.set('RESTORING');
+      if (state.fromMark && p.anchor && hasRange) {
+        // The wording may have changed. Give a usable position without
+        // claiming an exact match or replacing the saved anchor.
+        const near = clamp(resized ? range * clamp(p.scrollRatio) : p.scrollTop, range);
+        if (state.nearTarget !== near) {
+          state.nearTarget = near;
+          if (Math.abs(el.scrollTop - near) > 1) el.scrollTo({top: near, behavior: 'instant'});
+        }
+        reportMissingMark(state, Math.abs(el.scrollTop - near) <= 1);
+        return;
+      }
+      state.nearTarget = null;
+      reportMissingMark(state);
       if (range > 0 && state.nudged !== range) {
         state.nudged = range;
         el.scrollTo({top: el.scrollTop === 0 ? 1 : 0, behavior: 'instant'});
         if (el.scrollTop === 1) el.scrollTo({top: 0, behavior: 'instant'});
       }
-      AppState.set('RESTORING');
       return;
+    }
+    if (state.missingStatus) {
+      state.missingStatus = null;
+      state.nearTarget = null;
+      ui?.feedback('waiting', 'Đã tìm thấy đoạn chữ, đang cuộn…');
     }
     const target = clamp(anchor ?? (resized ? range * clamp(p.scrollRatio) : p.scrollTop), range);
     const actual = el.scrollTop;
@@ -328,9 +355,13 @@
     if (currentId() !== id) return navigate();
     if (!id) return;
     // A router may change the URL seconds before replacing the old turns.
-    if (previousMarker?.isConnected) return;
+    if (previousMarker?.isConnected) {
+      reportMissingMark(restore);
+      return;
+    }
     previousMarker = null;
     const el = DomLocatorStrategy.findScroller();
+    if (!el) reportMissingMark(restore);
     if (el !== scroller) {
       flush();
       bind(null);
@@ -449,6 +480,7 @@
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     window.addEventListener('resize', scheduleSearch);
+    window.addEventListener('load', scheduleSearch, true);
     new MutationObserver(() => {
       if (ui && !ui.host.isConnected) document.body.append(ui.host);
       if (id !== currentId()) navigate();
@@ -493,6 +525,7 @@
       .toggle{position:relative;overflow:hidden}
       .toggle[data-state=waiting]::after{content:'';position:absolute;bottom:0;left:0;width:45%;height:4px;background:currentColor;animation:jump-loading 1s linear infinite}
       @keyframes jump-loading{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
+      .toggle[data-state=approx],.toggle[data-state=pending]{color:#916400}
       .toggle[data-state=done]{background:#14774f;color:white;border-color:#14774f}
       .toggle[data-state=error]{background:#b52d29;color:white;border-color:#b52d29}
       .toggle[data-state=done],.toggle[data-state=error]{animation:feedback-life 1.6s linear}
@@ -548,6 +581,8 @@
       const glyph = {
         done: 'M4 12.5 9.5 18 20 6',
         waiting: 'M5 12h.1M12 12h.1M19 12h.1',
+        approx: 'M4 12C6.7 8 9.3 8 12 12S17.3 16 20 12',
+        pending: 'M12 5v9M12 19h.1',
         error: 'M12 5v9M12 19h.1',
       }[state];
       path.setAttribute('d', glyph || icon);
@@ -556,7 +591,7 @@
       path.setAttribute('stroke-width', '3');
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
-      if (state === 'waiting') toggle.title = message + ' (bấm để hủy)';
+      if (['waiting', 'approx', 'pending'].includes(state)) toggle.title = message + ' (bấm để dừng dò)';
 
     }
     const panel = make('section', root);

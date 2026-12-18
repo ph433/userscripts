@@ -94,6 +94,11 @@ with sync_playwright() as pw:
         const msg=feed.querySelector('message-content');
         msg.innerHTML='<div id="spacer" style="height:1000px"></div><p style="margin:0;height:180px">Unique saved paragraph</p>';
         window.expandAnchor = () => { document.getElementById('spacer').style.height='1700px'; };
+        if (sessionStorage.getItem('hide-anchor')) msg.querySelector('p').textContent = 'Placeholder paragraph';
+        window.showAnchor = () => {
+          msg.querySelector('p').textContent = 'Unique saved paragraph';
+          expandAnchor();
+        };
       }
     }""")
     page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=anchored_fixture))
@@ -110,4 +115,17 @@ with sync_playwright() as pw:
     page.wait_for_function("Math.abs(feed.scrollTop - 1750) <= 1")
     assert not errors, errors
     print("PASS Cross-chat text anchor survives delayed layout shift")
+    page.evaluate("sessionStorage.setItem('hide-anchor','1')")
+    page.goto(base + "/u/2/app/beta")
+    toggle.click()
+    page.get_by_label("Đến Anchor").click()
+    page.wait_for_url(base + "/u/2/app/anchor")
+    expect(toggle).to_have_attribute("data-state", "approx")
+    page.wait_for_function("Math.abs(feed.scrollTop - 1050) <= 1")
+    assert page.evaluate("get('gemini_scroll_bookmarks').anchor.items[0].anchor.text") == "Unique saved paragraph"
+    page.evaluate("showAnchor()")
+    page.wait_for_function("Math.abs(feed.scrollTop - 1750) <= 1")
+    expect(toggle).to_have_attribute("data-state", "done")
+    assert not errors, errors
+    print("PASS Missing anchor stops showing a spinner; late anchor restores exactly")
     browser.close()
