@@ -156,7 +156,7 @@
       if (!raw) return;
       sessionStorage.removeItem(JUMP);
       const ref = JSON.parse(raw);
-      if (ref.chat === chat && ref.expires > Date.now()) {
+      if (ref.chat === chat) {
         return read(BOOKMARKS)[chat]?.items.find(p => p.updatedAt === ref.time);
       }
     } catch { /* Normal position restoration still works without session storage. */ }
@@ -164,6 +164,7 @@
 
   function cancelRestore() {
     clearTimeout(retryTimer);
+    if (restore?.frame) cancelAnimationFrame(restore.frame);
     if (restore?.fromMark && !restore.arrived) ui?.feedback();
     restore = null;
   }
@@ -177,12 +178,63 @@
     tick();
   }
 
-  // Retry only for a bounded interval. Never compete with intentional scrolling.
+  // Bookmark jumps follow actual content/layout, not a network deadline.
+  function tickMark(state, el) {
+    if (state.frame) cancelAnimationFrame(state.frame);
+    const p = state.point;
+    const range = el.scrollHeight - el.clientHeight;
+    const anchor = anchorTarget(el, p.anchor);
+    const missing = p.anchor ? anchor === null :
+      range + 0.5 < p.scrollTop || (p.range && range + 64 < p.range);
+    if (range <= 0 || missing) {
+      if (state.arrived) ui?.feedback('waiting', 'Đang tìm lại vị trí…');
+      state.arrived = false;
+      state.stable = 0;
+      if (range > 0 && state.nudged !== range) {
+        state.nudged = range;
+        el.scrollTo({top: el.scrollTop === 0 ? 1 : 0, behavior: 'instant'});
+        if (el.scrollTop === 1) el.scrollTo({top: 0, behavior: 'instant'});
+      }
+      retryTimer = setTimeout(tick, 500);
+      return;
+    }
+    const target = clamp(anchor ?? p.scrollTop, range);
+    const actual = el.scrollTop;
+    if (Math.abs(actual - target) > 1) {
+      if (state.lastTarget === target && state.lastActual === actual) state.blocked = (state.blocked || 0) + 1;
+      else state.blocked = 0;
+      if (state.blocked >= 12) {
+        cancelRestore();
+        ui?.feedback('error', 'Không tới được dấu trang');
+        return;
+      }
+      state.lastActual = actual;
+      state.lastTarget = target;
+      state.stable = 0;
+      el.scrollTo({top: target, behavior: 'instant'});
+    } else {
+      state.blocked = 0;
+      state.stable = state.lastTarget === target ? (state.stable || 0) + 1 : 1;
+      state.lastTarget = target;
+      if (state.stable >= 3 && !state.arrived) {
+        state.arrived = true;
+        ui?.feedback('done', 'Đã đến dấu trang');
+        const point = measure(el);
+        if (point) { pending = {chat: id, point}; flush(); }
+      }
+    }
+    // Continue correcting late layout changes until the user takes control.
+    if (state.arrived && Math.abs(el.scrollTop - target) <= 1) retryTimer = setTimeout(tick, 500);
+    else state.frame = requestAnimationFrame(tick);
+  }
+
+  // Automatic positions retain their bounded restoration policy.
   function tick() {
     clearTimeout(retryTimer);
     const state = restore;
     const el = scroller;
     if (!state || !el?.isConnected || currentId() !== id) return;
+    if (state.fromMark) return tickMark(state, el);
     const now = performance.now();
     const p = state.point;
     const range = el.scrollHeight - el.clientHeight;
@@ -456,6 +508,9 @@
       :focus-visible{outline:2px solid var(--blue)}
       .toggle,section{background:var(--bg);border:1px solid var(--line);box-shadow:0 4px 18px #132d5817}
       .toggle{color:var(--blue);display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:50%}
+      .toggle{position:relative;overflow:hidden}
+      .toggle[data-state=waiting]::after{content:'';position:absolute;bottom:0;left:0;width:45%;height:4px;background:currentColor;animation:jump-loading 1s linear infinite}
+      @keyframes jump-loading{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
       .toggle[data-state=done]{background:#14774f;color:white;border-color:#14774f}
       .toggle[data-state=error]{background:#b52d29;color:white;border-color:#b52d29}
       @media(prefers-reduced-motion:no-preference){
@@ -480,6 +535,7 @@
       small,p,.remove{color:var(--dim)}p{margin:10px 3px 4px;font-size:13px}
     `;
     const toggle = button(root, '', 'Dấu trang', () => {
+      if (restore?.fromMark && !restore.arrived) { cancelRestore(); return; }
       if (!panel.hidden) return close();
       panel.hidden = false;
       toggle.setAttribute('aria-expanded', 'true');
@@ -517,12 +573,8 @@
       path.setAttribute('stroke-width', '3');
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
-      if (state === 'waiting') {
-        feedbackTimer = setTimeout(() => {
-          cancelRestore();
-          feedback('error', 'Chưa tìm thấy vùng cuộn');
-        }, 16000);
-      } else if (state) feedbackTimer = setTimeout(() => feedback(), 1600);
+      if (state === 'waiting') toggle.title = message + ' (bấm để hủy)';
+      else if (state) feedbackTimer = setTimeout(() => feedback(), 1600);
     }
     const panel = make('section', root);
     const head = make('header', panel, 'Dấu trang');
@@ -570,8 +622,10 @@
       const prefix = /^\/(?:u\/\d+\/)?app\/$/.test(point.prefix) ? point.prefix : appPrefix();
       try {
         sessionStorage.setItem(JUMP, JSON.stringify({
-          chat, time: point.updatedAt, expires: Date.now() + 60000,
+          chat, time: point.updatedAt,
         }));
+        close();
+        feedback('waiting', 'Đang mở chat…');
         location.assign(prefix + chat);
       } catch {
         status.textContent = 'Không thể mở dấu trong chat khác trên tab này.';
