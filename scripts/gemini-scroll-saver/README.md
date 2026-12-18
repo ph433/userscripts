@@ -1,0 +1,29 @@
+# Gemini Scroll Position Saver
+
+Userscript dành cho Violentmonkey và Tampermonkey trên https://gemini.google.com/.
+
+## Cài đặt
+
+1. Cài [Violentmonkey](https://violentmonkey.github.io/get-it/) hoặc [Tampermonkey](https://www.tampermonkey.net/). Chỉ bật một bản script trong một tiện ích.
+2. Mở tệp `gemini-scroll-saver.user.js` bằng trình soạn thảo văn bản, chọn tất cả và sao chép.
+3. Bấm biểu tượng tiện ích, chọn tạo script mới. Xóa toàn bộ mã mẫu, dán mã vừa sao chép và lưu bằng Ctrl+S hoặc ⌘S. Kiểm tra công tắc của script đã bật.
+4. Tải lại tab Gemini. Nếu trình duyệt yêu cầu, vào trang quản lý tiện ích, chọn tiện ích vừa cài, bật quyền chạy userscript và cho phép truy cập gemini.google.com.
+
+## Thử ngay trên Gemini
+
+- Mở chat A đủ dài để có thanh cuộn. Cuộn đến giữa một câu trả lời, đợi khoảng nửa giây rồi nhấn F5. Script sẽ tìm lại tọa độ cũ khi danh sách tin nhắn xuất hiện.
+- Chuyển sang chat B, cuộn đến đoạn khác rồi trở về A. Mỗi ID có một vị trí tự động riêng. Các đường dẫn dạng `/app/ID` và `/u/1/app/ID` đều được hỗ trợ. Ở trang tạo chat chưa có ID, script không ghi vị trí.
+- Bấm biểu tượng dấu trang bên phải, nhập tên nếu muốn rồi bấm **Lưu**. Chọn một dòng để quay lại hoặc bấm **×** cạnh tên để xóa. Mỗi chat có tối đa 20 dấu. Để ẩn nút, đổi `SHOW_BOOKMARKS = true` thành `SHOW_BOOKMARKS = false` trong mã và tải lại.
+- Gửi một tin nhắn mới bằng Enter hoặc nút Gửi. Script xóa vị trí tự động của chat hiện tại và để Gemini tự cuộn đến câu trả lời. Các dấu thủ công còn nguyên. Shift+Enter chỉ xuống dòng.
+- Bạn có thể cuộn ngay để ngắt quá trình khôi phục.
+
+## Dữ liệu và giới hạn
+
+Script dùng kho dữ liệu của tiện ích. Script không đọc nội dung cuộc trò chuyện để lưu trữ, không gửi dữ liệu ra mạng và không yêu cầu khóa API. Khi nhận phím Enter, script kiểm tra ô soạn tin có nội dung hay không ngay trên máy. Việc xóa vị trí dựa trên thao tác gửi, do đó vị trí tự động có thể mất nếu sau đó Gemini báo gửi thất bại.
+
+- `gemini_scroll_data` chứa ID chat, tọa độ, tỷ lệ cuộn, thời điểm lưu, phạm vi cuộn và kích thước vùng đọc. Mỗi lần khởi động, script xóa vị trí tự động cũ hơn 30 ngày. Kho này giữ tối đa 200 chat gần nhất theo thời điểm ghi.
+- `gemini_scroll_bookmarks` chứa các tọa độ và tên dấu bạn nhập. Dấu thủ công không hết hạn sau 30 ngày. Kho này giữ tối đa 200 chat có dấu được chỉnh sửa gần nhất. Tránh dùng thông tin nhạy cảm làm tên dấu.
+- Có thể xóa hai khóa trên trong mục lưu trữ của script nếu tiện ích hỗ trợ. Tắt script chỉ ngừng chạy, không xóa dữ liệu đã lưu.
+- Vị trí được ghi sau 500 ms không cuộn hoặc sớm hơn khi rời chat, ẩn tab hay tải lại. Trong lúc khôi phục, script kiểm tra lại khoảng 1,5 giây để xử lý khi Gemini tự kéo xuống đáy. Nếu thiếu lịch sử, script thử cuộn lên đầu tối đa khoảng 5,5 giây. Khi kích thước vùng đọc thay đổi hoặc không tải được đủ nội dung, script dùng tỷ lệ.
+- Tọa độ có thể lệch khi Gemini thay đổi bố cục, chỉ dựng một phần lịch sử, tải ảnh chậm hoặc sửa nội dung phía trên. Script không tìm lại đoạn văn theo từ khóa. Cấu trúc DOM của Gemini có thể thay đổi. Khi cần cập nhật bộ chọn, kiểm tra các hằng LIST, MESSAGE và COMPOSER.
+- Bản thử trên trang cài đặt dùng hai bài đọc mẫu và bộ nhớ cục bộ riêng. Dữ liệu thử không chuyển qua Gemini.

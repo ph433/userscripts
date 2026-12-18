@@ -1,0 +1,33 @@
+<!doctype html><meta charset=utf-8><style>
+aside {position:absolute;left:0;width:140px;height:300px;overflow-y:auto}
+main {margin-left:160px;width:60%}
+#feed {display:block;overflow-y:auto;height:400px;scroll-behavior:smooth}
+message-content {display:block;height:4400px}
+</style><aside><infinite-scroller><message-content></message-content></infinite-scroller></aside>
+<main></main><rich-textarea><div class="ql-editor" contenteditable=true></div></rich-textarea>
+<button aria-label="Gửi tin nhắn" onclick="bottomNow()"><span>Gửi</span></button>
+<script>
+const get=key=>JSON.parse(localStorage.getItem(key)||'{}')
+window.writes=0
+window.GM_getValue=get
+window.GM_setValue=(k,v)=>{writes++;localStorage.setItem(k,JSON.stringify(v))}
+window.GM_deleteValue=k=>localStorage.removeItem(k)
+window.GM_listValues=()=>Object.keys(localStorage)
+const attach=Element.prototype.attachShadow
+// Expose the closed bookmarks panel to the test driver only.
+Element.prototype.attachShadow=function(opts){return attach.call(this,{mode:'open'})}
+window.bottomNow=()=>feed.scrollTo({top:feed.scrollHeight,behavior:'instant'})
+window.mount=(tag="infinite-scroller",height=4400)=>{
+ const box=document.createElement(tag)
+ box.id="feed"
+ const msg=document.createElement("message-content")
+ msg.style.height=height+"px"
+ box.append(msg)
+ document.querySelector('main').replaceChildren(box)
+ bottomNow()
+}
+window.swap=(path,method='pushState')=>{history[method]({},'',path);mount('div')}
+window.addEventListener('popstate',()=>mount())
+if(location.pathname.endsWith('/delay')) setTimeout(mount,650)
+else mount()
+</script>

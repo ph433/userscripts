@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemini Scroll Saver · Cài đặt và dùng thử</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse 56% 74% at 81% 43%,#e3edff 0%,transparent 100%),#f8faff;color:#142344;font:16px/1.6 Arial,sans-serif;min-height:100vh}
+button,a{font:inherit;color:inherit;cursor:pointer}
+button{border:0;background:none;padding:0}
+a{text-decoration:none}
+a:hover,button:hover{color:#235bd7}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header,.brand,header button,.actions,.actions>*,footer, .notice,dialog header,.source{display:flex;align-items:center;gap:10px}
+.wrap{width:min(1160px,90%);margin:auto}
+header,footer{justify-content:space-between}
+header{height:90px}
+.brand{font-weight:700;letter-spacing:-.75px;font-size:21px}
+.brand svg{width:39px;height:39px;stroke:none}
+header button,.source{font-size:14px;font-weight:600;gap:8px}
+main{display:grid;grid-template-columns:1fr 1.07fr;gap:7%;align-items:center;margin:clamp(32px,6vh,96px) 0 clamp(52px,8vh,130px)}
+.copy{max-width:510px}
+.eyebrow{display:flex;align-items:center;gap:9px;font-size:12px;text-transform:uppercase;letter-spacing:1.65px;color:#4261a1;font-weight:bold}
+.eyebrow span{letter-spacing:0;font-size:12px;text-transform:none;background:#e7eeff;padding:2px 8px;border-radius:6px;color:#2d59be}
+h1{font-size:clamp(48px,4.88vw,69px);line-height:1.1;letter-spacing:-.058em;margin:19px 0 21px;color:#101e40}
+h1 span{color:#305ce3}
+p{margin:0}
+.intro{font-size:18px;line-height:1.62;color:#546583;max-width:455px}
+.actions{margin-top:27px;gap:12px;flex-wrap:wrap}
+.actions>*{font-size:16px;font-weight:600;line-height:1;border:1px solid #ced7e6;border-radius:13px;min-height:52px;justify-content:center;padding:0 21px;background:#fff;transition:box-shadow .2s,transform .2s}
+.actions>*:hover{transform:translateY(-2px);box-shadow:0 5px 12px #193e8712}
+.actions .primary{background:#2958df;color:white;border-color:#2958df;box-shadow:0 6px 16px #365ee02e}
+.actions .primary:hover{background:#1947ca}
+h2{font-size:19px;margin:0 0 14px;letter-spacing:-.45px}
+.steps{padding-top:28px;margin-top:31px;border-top:1px solid #dbe3f0}
+ol{margin:0;padding:0;list-style:none;counter-reset:item}
+li{display:flex;gap:12px;align-items:baseline;margin:10px 0;font-size:15px;line-height:1.6;color:#475877}
+li:before{counter-increment:item;content:counter(item);flex:none;text-align:center;background:#e7edff;color:#254ab4;font-size:13px;font-weight:bold;width:24px;line-height:24px;border-radius:50%}
+li a{color:#234fbf;text-decoration:underline;text-underline-offset:3px}
+b{color:#1c3053}
+.demo{padding:8px;background:#ffffff85;box-shadow:0 30px 64px -28px #4066b04a,0 0 0 1px #cbd8f0a3;border-radius:29px;min-width:0}
+iframe{border:1px solid #dde4f2;border-radius:22px;display:block;width:100%;height:clamp(556px,68vh,678px);background:white}
+footer{border-top:1px solid #dae2ef;padding:21px 0 33px;color:#5b6c89;font-size:14px;flex-wrap:wrap}
+.notice{gap:8px}
+.notice svg{width:17px}
+dialog{border:none;border-radius:20px;padding:0 24px 24px;width:min(90%,900px);color:inherit}
+dialog::backdrop{background:#111e40a0}
+dialog header{height:72px}
+dialog h2{margin:0}
+pre{max-height:55vh;background:#f1f5ff;overflow:auto;padding:20px;border-radius:14px;font:13px/1.6 monospace}
+dialog .actions{margin-top:14px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 16px;border-radius:12px;background:#132443;color:white;text-align:center;font-size:14px;z-index:2}
+#toast:empty{display:none}
+@media(max-width:960px){main{gap:4%}.actions>*{padding:0 14px}.intro{font-size:16px}li{font-size:14px}iframe{height:604px}}
+@media(max-width:795px){.wrap{max-width:560px}header{height:70px}main{grid-template-columns:1fr;gap:36px;margin:33px 0}.brand{font-size:18px;gap:8px}.brand svg{width:32px;height:32px}.copy{max-width:none}h1{font-size:clamp(41px,9vw,59px)}.actions>*{font-size:14px;flex:auto;min-height:48px;padding:0 12px}.steps{padding-top:20px;margin-top:25px}iframe{height:530px}header button{font-size:13px}.demo{padding:5px}footer{font-size:13px}}
+@media(max-width:420px){.brand{font-size:16px}header button svg{display:none}dialog{padding:0 12px 16px}dialog h2{font-size:16px}.eyebrow{font-size:11px}.actions>*{gap:6px}.actions{gap:8px}}
+</style>
+<div class="wrap">
+<header>
+<div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="logo" x2="1" y2="1"><stop stop-color="#4285ff"/><stop offset="1" stop-color="#273bd9"/></linearGradient></defs><rect width="40" height="40" rx="12" fill="url(#logo)"/><path fill="white" d="M11.5 11q0-2 2-2h13q2 0 2 2v20l-8.5-5-8.5 5Z"/><path fill="#3763f0" d="M20 11.8Q20.8 17.2 26 18Q20.8 18.8 20 24.2Q19.2 18.8 14 18Q19.2 17.2 20 11.8"/></svg>Gemini Scroll Saver</div>
+<button id="view"><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Mã nguồn</button>
+</header>
+<main>
+<div class="copy">
+<div class="eyebrow">Userscript cho Gemini <span>v{{version}}</span></div>
+<h1>Đọc tiếp từ nơi<br><span>bạn dừng lại.</span></h1>
+<p class="intro">Tự nhớ vị trí cuộn trong từng cuộc trò chuyện Gemini. Tải lại trang hay chuyển sang chat khác, bạn vẫn có thể quay về đúng đoạn đang đọc.</p>
+<div class="actions">
+<button class="primary" data-copy><svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="13" rx="2.5"/><path d="M15.5 5V4a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h.5"/></svg>Sao chép mã</button>
+<a href="/download/gemini-scroll-saver.zip" download><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/></svg>Tải bản ZIP</a>
+</div>
+<section class="steps">
+<h2>Cài đặt trong 3 bước</h2>
+<ol>
+<li><span>Cài <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener">Violentmonkey</a> hoặc <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener">Tampermonkey</a> trên trình duyệt.</span></li>
+<li><span>Chọn <b>Sao chép mã</b>, mở tiện ích và tạo script mới. Thay toàn bộ mã mẫu rồi lưu.</span></li>
+<li><span>Mở lại <a href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini</a>, cuộn đến giữa một chat dài và nhấn <b>F5</b> để kiểm tra.</span></li>
+</ol>
+</section>
+</div>
+<div class="demo"><iframe src="/app/vutru" title="Dùng thử lưu vị trí cuộn" loading="eager"></iframe></div>
+</main>
+<footer><div class="notice"><svg viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Z"/><path d="m8 11 3 3 5-5"/></svg>Script lưu vị trí trong trình duyệt, không lưu nội dung chat.</div><a class="source" href="/download/gemini-scroll-saver.user.js" download>Tải tệp .user.js ↓</a></footer>
+</div>
+<dialog>
+<header><h2>Gemini Scroll Position Saver</h2><button aria-label="Đóng" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg></button></header>
+<pre tabindex="0"></pre>
+<div class="actions"><button class="primary" data-copy>Sao chép mã</button><span role="status"></span></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script>
+const dialog=document.querySelector('dialog'), pre=document.querySelector('pre'), toast=document.querySelector('#toast')
+const source=fetch('/source.txt').then(r=>{if(!r.ok)throw Error();return r.text()}).then(s=>pre.textContent=s).catch(()=>{pre.textContent='Không tải được mã. Hãy tải bản ZIP bên ngoài.'})
+let timer
+document.querySelector('#view').onclick=()=>dialog.showModal()
+for(const btn of document.querySelectorAll('[data-copy]'))btn.onclick=async()=>{
+  const text=await source
+  if(!text){if(!dialog.open)dialog.showModal();return}
+  try{
+    await navigator.clipboard.writeText(text)
+    const status=dialog.open?dialog.querySelector('[role=status]'):toast
+    status.textContent='Đã sao chép mã. Bạn có thể dán vào script mới.'
+    clearTimeout(timer)
+    timer=setTimeout(()=>{toast.textContent=dialog.querySelector('[role=status]').textContent=''},4000)
+  }catch{
+    if(!dialog.open)dialog.showModal()
+    const range=document.createRange()
+    range.selectNodeContents(pre)
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+    dialog.querySelector('[role=status]').textContent='Nhấn Ctrl+C hoặc ⌘C để sao chép phần đã chọn.'
+  }
+}
+</script>
+</html>

@@ -1,0 +1,215 @@
+"""Browser tests with mocked GM storage and an offline Gemini SPA."""
+
+import shutil
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+HERE = Path(__file__).resolve().parent
+script = (HERE.parent / "gemini-scroll-saver.user.js").read_text(encoding="utf-8")
+html = (HERE / "fixtures" / "gemini.html").read_text(encoding="utf-8")
+P = "gemini_scroll_data"
+B = "gemini_scroll_bookmarks"
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+    page = browser.new_page()
+    page.set_default_timeout(3500)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/*", lambda r: r.fulfill(content_type="text/html", body=html))
+    ev = page.evaluate
+    wait = page.wait_for_timeout
+
+    def boot(path=None):
+        if path:
+            page.goto("https://gemini.google.com" + path)
+        else:
+            page.reload()
+        page.add_script_tag(content=script)
+        wait(180)
+
+    def read(k=P):
+        return ev('get("' + k + '")')
+
+    def point(y):
+        return {"scrollTop": y, "scrollRatio": y / 4000, "updatedAt": ev("Date.now()")}
+
+    def seed(obj):
+        ev('(obj)=>localStorage.setItem("gemini_scroll_data",JSON.stringify(obj))', obj)
+
+    def at(y):
+        actual = ev("feed.scrollTop")
+        assert abs(actual - y) < 2, (actual, y, errors)
+
+    def move(y):
+        ev(
+            """y=>{feed.dispatchEvent(new WheelEvent('wheel',{deltaY:10,bubbles:true}));feed.scrollTo({top:y,behavior:'instant'})}""",
+            y,
+        )
+        wait(50)
+
+    def ok(s):
+        assert not errors, errors
+        print("PASS", s, flush=True)
+
+    boot("/app")
+    assert ev("document.querySelector('#gemini-scroll-saver').hidden")
+    wait(520)
+    assert not read()
+    ok("No chat ID, no storage")
+    ev("swap('/u/1/app/a_1-x?x=1')")
+    wait(200)
+    page.mouse.move(300, 220)
+    page.mouse.wheel(0, -1500)
+    wait(250)
+    at(2500)
+    assert not read()
+    wait(400)
+    assert read()["a_1-x"]["scrollRatio"] == 0.625
+    ok("Account URL, real wheel, 500 ms debounce, sidebar ignored")
+    boot()
+    at(2500)
+    for i in range(3):
+        ev("bottomNow()")
+        wait(310)
+        at(2500)
+    assert ev("writes") == 0
+    ok("Reload, repeated automatic jumps, no feedback writes")
+    move(1200)
+    wait(650)
+    at(1200)
+    assert read()["a_1-x"]["scrollTop"] == 1200
+    ok("Manual interruption during restore")
+    move(1540)
+    ev("swap('/app/b')")
+    wait(180)
+    assert read()["a_1-x"]["scrollTop"] == 1540
+    move(3000)
+    ev("history.back()")
+    wait(380)
+    at(1540)
+    assert read()["b"]["scrollTop"] == 3000
+    ev("swap('/app/b','replaceState')")
+    wait(260)
+    at(3000)
+    ok("SPA pushState, popstate, replaceState and early flush")
+    ev("mount('div')")
+    wait(250)
+    at(3000)
+    ok("Container replacement, ancestor detection")
+    move(1100)
+    boot()
+    at(1100)
+    ok("F5 before debounce")
+    ev("feed.style.height='800px'")
+    wait(300)
+    at(990)
+    ok("Ratio after resize")
+    editor = page.locator(".ql-editor")
+    editor.fill("Câu hỏi")
+    editor.press("Shift+Enter")
+    assert "b" in read()
+    editor.press("Enter")
+    ev("bottomNow()")
+    wait(650)
+    at(3600)
+    assert "b" not in read() and "a_1-x" in read()
+    ok("Shift+Enter retained, Enter cleared only active chat")
+    move(950)
+    wait(550)
+    page.get_by_label("Dấu trang", exact=True).click()
+    page.locator("form input").fill("Ví dụ 1")
+    page.locator("form button").click()
+    page.locator(".toggle").click()
+    move(1880)
+    page.locator(".toggle").click()
+    page.locator("form button").click()
+    assert len(read(B)["b"]["items"]) == 2
+    page.get_by_label("Đến Ví dụ 1").click()
+    wait(250)
+    at(950)
+    page.locator("button span").filter(has_text="Gửi").click()
+    wait(1700)
+    at(3600)
+    assert "b" not in read() and len(read(B)["b"]["items"]) == 2
+    page.locator(".toggle").click()
+    page.get_by_label("Xóa Ví dụ 1").click()
+    assert len(read(B)["b"]["items"]) == 1
+    ok("Multiple marks, jump, click Send, persistent marks and deletion")
+    seed({"delay": point(2700)})
+    boot("/app/delay")
+    wait(850)
+    at(2700)
+    ok("Delayed render")
+    seed({"lazy": point(3450)})
+    ev("""()=>{history.pushState({},'', '/app/lazy');mount('div',1100);
+        feed.addEventListener('scroll',()=>{if(feed.scrollTop===0)feed.firstChild.style.height='4400px'})}""")
+    wait(720)
+    at(3450)
+    ok("Top-triggered lazy loading")
+    base = point(100)
+    data = {
+        str(i): dict(base, updatedAt=base["updatedAt"] - i * 1000) for i in range(205)
+    }
+    data["expired"] = dict(point(5), updatedAt=1000)
+    data["broken"] = None
+    seed(data)
+    boot("/app/benchmark")
+    assert (
+        len(read()) == 200
+        and "expired" not in read()
+        and "broken" not in read()
+        and "199" in read()
+        and "200" not in read()
+    )
+    ok("Storage cleanup and 200-entry limit")
+    count = ev("writes")
+    ev(
+        """async()=>{for(let i=0;i<65;i++){feed.dispatchEvent(new WheelEvent('wheel',{deltaY:1,bubbles:true}));feed.scrollTo({top:50*i,behavior:'instant'});await new Promise(requestAnimationFrame)}}"""
+    )
+    wait(620)
+    assert ev("writes") == count + 1 and read()["benchmark"]["scrollTop"] == 3200
+    ok("65 animation frames, one storage write")
+    seed({"reuse": point(2075)})
+    ev("""()=>{history.pushState({},'', '/app/reuse');setTimeout(()=>{
+        feed.replaceChildren(document.createElement('message-content'));bottomNow()
+    },1750)}""")
+    wait(2150)
+    at(2075)
+    ok("Slow SPA transition reusing a visible scroll container")
+    seed({"short": point(3400)})
+    ev("history.pushState({},'', '/app/short');mount('div',1400)")
+    wait(6000)
+    at(850)
+    ok("Bounded wait and ratio fallback for shortened history")
+    # Isolated execution world: the app cannot see the userscript's history wrapper.
+
+    isolated = browser.new_page()
+    isolated.route("**/*", lambda r: r.fulfill(content_type="text/html", body=html))
+    isolated.goto("https://gemini.google.com/app/one")
+    cdp = isolated.context.new_cdp_session(isolated)
+    frame_id = cdp.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+    ctx = cdp.send(
+        "Page.createIsolatedWorld", {"frameId": frame_id, "worldName": "extension-test"}
+    )["executionContextId"]
+    init = """
+      window.GM_getValue=k=>JSON.parse(localStorage.getItem(k)||'{}');
+      window.GM_setValue=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+      window.GM_deleteValue=k=>localStorage.removeItem(k);
+      window.GM_listValues=()=>Object.keys(localStorage);
+    """
+    result = cdp.send(
+        "Runtime.evaluate", {"contextId": ctx, "expression": init + script}
+    )
+    assert "exceptionDetails" not in result, result
+    isolated.wait_for_timeout(300)
+    isolated.mouse.move(300, 200)
+    isolated.mouse.wheel(0, -2000)
+    isolated.wait_for_timeout(190)
+    isolated.evaluate("swap('/app/two')")
+    isolated.wait_for_timeout(230)
+    isolated.evaluate("swap('/app/one')")
+    isolated.wait_for_timeout(450)
+    assert isolated.evaluate("feed.scrollTop") == 2000
+    ok("Isolated world and navigation initiated by the page")
+    browser.close()

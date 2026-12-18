@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thử cuộn</title>
+<style>
+*{box-sizing:border-box}
+body{display:flex;flex-direction:column;margin:0;height:100dvh;font:15px/1.66 Arial,sans-serif;color:#243351}
+header,footer,button,.tag,.percent{display:flex;align-items:center;gap:7px}
+header,footer{padding:15px 22px;flex:none}
+header{border-bottom:1px solid #e3e8f1;gap:5px}
+button{background:transparent;color:#57647c;border:0;font:600 14px Arial,sans-serif;border-radius:9px;padding:10px 13px;cursor:pointer}
+button:hover{background:#f3f6fd}
+button[aria-pressed=true]{color:#2750c8;background:#e8efff}
+button:last-child{margin-left:auto}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+main{min-height:0;flex:auto;display:flex}
+infinite-scroller{display:block;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#cad5ec transparent;flex:1;padding:22px 29px 22px 32px;outline-offset:-3px}
+message-content{display:block}
+img,.sea{display:block;width:100%;aspect-ratio:960/386;border-radius:14px;object-fit:cover}
+h2,h3{line-height:1.35;margin:20px 0 9px;color:#142344;letter-spacing:-.6px}
+h2{font-size:24px}h3{font-size:18px}
+p{margin:0 15px 14px 0;color:#43536d}
+footer{border-top:1px solid #e3e8f1;background:#f7faff;font-size:13px;justify-content:space-between;color:#52678b;font-weight:500;min-height:54px}
+.tag svg{color:#305ce3}
+.percent{color:#244bb6;font-weight:600}
+.progress{height:3px;background:#edf2fc}
+.progress div{height:100%;background:#3e70e8;width:0}
+@media(max-width:448px){header,footer{padding:12px 10px}button{padding:10px 8px;font-size:13px}button:last-child span{display:none}h2{font-size:21px}infinite-scroller{padding:16px 18px}p{margin-right:22px}footer{font-size:12px}.tag{gap:4px}}
+</style>
+<header>
+<button id="vutru"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4.4 12C-6 23 11 17 17 12S25 3 17 6"/></svg>Vũ trụ</button>
+<button id="bien"><svg viewBox="0 0 24 24"><path d="M2 7q2-3 5 0t5 0 5 0 5 0M2 12q2-3 5 0t5 0 5 0 5 0M2 17q2-3 5 0t5 0 5 0 5 0"/></svg>Đại dương</button>
+<button id="reload" aria-label="Tải lại bản thử"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3.2 10a9 9 0 1 1 1 7"/></svg><span>Tải lại</span></button>
+</header>
+<main></main>
+<div class="progress"><div></div></div>
+<footer><span class="tag"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span id="hint">Cuộn để thử lưu vị trí</span></span><span class="percent"></span></footer>
+<template id="space">
+<img src="/orbit.svg" alt="Hành tinh có vành đai trên nền trời đêm" width="960" style="height:auto">
+<h2>Vì sao bầu trời đêm lại tối?</h2>
+<p>Nếu vũ trụ có vô số ngôi sao, tại sao nhìn lên bầu trời đêm ta vẫn thấy những khoảng tối? Câu hỏi tưởng chừng đơn giản này được gọi là nghịch lý Olbers.</p>
+<h3>1. Một khu rừng đầy sao</h3>
+<p>Hãy tưởng tượng bạn đứng trong một khu rừng rộng vô tận. Dù nhìn về hướng nào, cuối cùng ánh mắt bạn cũng sẽ chạm vào một thân cây. Nếu các ngôi sao rải đều trong một vũ trụ tĩnh, vô hạn và đã phát sáng từ vô tận, mỗi hướng nhìn cũng sẽ gặp một bề mặt sáng.</p>
+<h3>2. Những ngôi sao ở rất xa</h3>
+<p>Một ngôi sao ở xa gấp đôi chỉ sáng bằng một phần tư khi nhìn từ Trái Đất. Nhưng một lớp vỏ cầu ở khoảng cách gấp đôi lại có diện tích lớn gấp bốn. Nếu mật độ sao không đổi, hai hiệu ứng này bù trừ nhau.</p>
+<h3>3. Ánh sáng cần thời gian</h3>
+<p>Vũ trụ đã tồn tại khoảng 13,8 tỷ năm. Ánh sáng có tốc độ hữu hạn nên chỉ những tín hiệu kịp tới chỗ chúng ta mới có thể được quan sát. Các ngôi sao đầu tiên cũng cần thời gian để hình thành.</p>
+<h3>4. Vũ trụ đang giãn nở</h3>
+<p>Khi không gian giãn nở, bước sóng của ánh sáng trên đường tới Trái Đất dài ra. Một phần ánh sáng khả kiến dịch sang vùng hồng ngoại mà mắt người không thấy được. Năng lượng mỗi photon cũng giảm đi.</p>
+<h3>5. Khoảng tối vẫn có ánh sáng</h3>
+<p>Nếu quan sát bầu trời bằng thiết bị thu vi sóng, bạn có thể nhận được bức xạ nền vũ trụ từ mọi hướng. Đó là tín hiệu còn lại từ thời kỳ vũ trụ bắt đầu trở nên trong suốt, khoảng 380.000 năm sau Vụ Nổ Lớn.</p>
+<h3>6. Nhìn xa là nhìn về quá khứ</h3>
+<p>Ánh sáng từ Mặt Trăng tới Trái Đất sau hơn một giây. Ánh sáng từ Mặt Trời mất hơn tám phút. Khi ngắm thiên hà Tiên Nữ, bạn thấy hình ảnh của nó cách đây khoảng 2,5 triệu năm.</p>
+</template>
+<template id="ocean">
+<svg class="sea" viewBox="0 0 960 386" style="height:auto;stroke:none"><defs>
+<linearGradient id="sea" x2="0" y2="1"><stop stop-color="#7befdf"/><stop offset=".45" stop-color="#159fc2"/><stop offset="1" stop-color="#003166"/></linearGradient>
+</defs><rect width="960" height="390" fill="url(#sea)"/><path d="M196 0H453L16 360ZM496 0H580L203 331ZM618 0H686L450 253Z" fill="#fff" opacity=".15"/><path d="M195 187Q321 58 592 166Q738 228 769 162Q788 81 871 98Q860 152 816 182Q871 182 896 223Q820 257 778 204Q722 276 513 259L360 313Q354 294 399 246Q142 242 195 187" fill="#064274"/><circle cx="261" cy="181" r="5" fill="white"/><path d="M0 284 Q300 450 661 343T960 282V398H0Z" fill="#022456"/></svg>
+<h2>Vì sao biển có màu xanh?</h2>
+<p>Nhìn vào một cốc nước, bạn có thể thấy nước gần như trong suốt. Ra đến bờ biển, nước lại mang sắc xanh thay đổi từng ngày. Ánh sáng gặp điều gì trên đường đi qua nước?</p>
+<h3>1. Màu sắc bị hấp thụ</h3><p>Nước tinh khiết hấp thụ phần ánh sáng đỏ mạnh hơn phần ánh sáng xanh lam. Ánh sáng đi qua một lớp nước càng dày, khác biệt này càng dễ nhận thấy. Trong một chiếc cốc, đường đi quá ngắn để ta cảm nhận màu sắc rõ ràng.</p>
+<h3>2. Những tia sáng quay trở lại</h3><p>Một phần ánh sáng bị tán xạ bởi các phân tử nước và những hạt nhỏ lơ lửng rồi quay trở lên mặt biển. Trong vùng nước sâu và trong, ánh sáng xanh thường chiếm ưu thế trong phần ánh sáng trở lại mắt ta.</p>
+<h3>3. Mặt biển như chiếc gương</h3><p>Bề mặt nước cũng phản chiếu bầu trời. Hiệu ứng này mạnh lên ở những góc nhìn thấp. Khi có mây, cùng một vùng biển có thể đổi màu từ xanh sáng sang xám chỉ trong vài phút.</p>
+<h3>4. Bờ cát và rạn san hô</h3><p>Ở vùng nước nông, ánh sáng chạm tới đáy rồi phản xạ trở lại. Đáy cát trắng giúp nước trông sáng hơn. Độ sâu, màu nền đáy và thành phần của nước cùng tạo nên các sắc xanh ngọc ở vùng ven bờ.</p>
+<h3>5. Thế giới sinh vật phù du</h3><p>Thực vật phù du chứa diệp lục, hấp thụ nhiều ánh sáng xanh lam và đỏ. Khi chúng phát triển mạnh, nước biển thường chuyển sang xanh lục. Vệ tinh có thể dùng sự khác biệt màu sắc để ước tính lượng diệp lục gần mặt nước.</p>
+<h3>6. Nơi ánh sáng tắt dần</h3><p>Càng lặn sâu, bạn càng thấy ít màu sắc. Ở độ sâu khoảng một nghìn mét, ánh sáng Mặt Trời hầu như không còn. Nhiều sinh vật ở đó tự phát sáng để tìm mồi hoặc giao tiếp.</p>
+</template>
+<script>
+const main=document.querySelector('main'), progress=document.querySelector('.progress div'), percent=document.querySelector('.percent')
+const hint=document.getElementById('hint')
+const pageId=()=>location.pathname.split('/').pop()
+const memory={}
+function GM_getValue(key, def){try{return JSON.parse(localStorage.getItem('demo-'+key))??def}catch{return memory[key]??def}}
+function GM_setValue(key,data){
+  try{localStorage.setItem('demo-'+key,JSON.stringify(data))}catch{memory[key]=data}
+  if(key==='gemini_scroll_data'&&data[pageId()])hint.textContent='Đã lưu · Thử tải lại'
+}
+function GM_deleteValue(key){delete memory[key];try{localStorage.removeItem('demo-'+key)}catch{}}
+function GM_listValues(){return Object.keys(memory)}
+function render(){
+  const id=pageId()
+  for(const b of document.querySelectorAll('header button:not(#reload)'))b.setAttribute('aria-pressed',String(b.id===id))
+  const feed=document.createElement('infinite-scroller')
+  feed.tabIndex=0
+  const msg=document.createElement('message-content')
+  msg.append(document.querySelector(id==='bien'?'#ocean':'#space').content.cloneNode(true))
+  feed.append(msg)
+  main.replaceChildren(feed)
+  const saved=GM_getValue('gemini_scroll_data',{})[id]
+  hint.textContent=saved?'Đang khôi phục…':'Cuộn để thử lưu vị trí'
+  const show=()=>{
+    const ratio=feed.scrollTop/Math.max(1,feed.scrollHeight-feed.clientHeight)
+    percent.textContent=progress.style.width=Math.round(100*ratio)+'%'
+    if(saved&&hint.textContent==='Đang khôi phục…'&&(Math.abs(ratio-saved.scrollRatio)<.003||Math.abs(feed.scrollTop-saved.scrollTop)<2))hint.textContent='Đã khôi phục vị trí'
+  }
+  feed.onscroll=show
+  feed.addEventListener('wheel',()=>{hint.textContent='Đang cuộn…'},{passive:true})
+  feed.addEventListener('touchmove',()=>{hint.textContent='Đang cuộn…'},{passive:true})
+  show()
+}
+for(const b of document.querySelectorAll('header button:not(#reload)'))b.onclick=()=>{
+  if(b.id===pageId())return
+  history.replaceState({},'','/app/'+b.id)
+  render()
+}
+window.onpopstate=render
+document.querySelector('#reload').onclick=()=>location.reload()
+render()
+</script>
+<script src="/demo-script.js"></script>
+</html>
