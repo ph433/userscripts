@@ -61,12 +61,10 @@ with sync_playwright() as pw:
     wait(200)
     page.mouse.move(300, 220)
     page.mouse.wheel(0, -1500)
-    wait(250)
+    page.wait_for_function("get('gemini_scroll_data')['a_1-x']?.scrollTop === 2500")
     at(2500)
-    assert not read()
-    wait(400)
     assert read()["a_1-x"]["scrollRatio"] == 0.625
-    ok("Account URL, real wheel, 500 ms debounce, sidebar ignored")
+    ok("Account URL, real wheel, native scrollend, sidebar ignored")
     boot()
     at(2500)
     for i in range(3):
@@ -100,7 +98,7 @@ with sync_playwright() as pw:
     move(1100)
     boot()
     at(1100)
-    ok("F5 before debounce")
+    ok("F5 preserves the last position")
     ev("feed.style.height='800px'")
     wait(300)
     at(990)
@@ -164,12 +162,38 @@ with sync_playwright() as pw:
     )
     ok("Storage cleanup and 200-entry limit")
     count = ev("writes")
+    # Programmatic scrollTo calls can each emit scrollend. Model one gesture
+    # across multiple frames, with a single terminal event under test control.
     ev(
-        """async()=>{for(let i=0;i<65;i++){feed.dispatchEvent(new WheelEvent('wheel',{deltaY:1,bubbles:true}));feed.scrollTo({top:50*i,behavior:'instant'});await new Promise(requestAnimationFrame)}}"""
+        """async()=> {
+          const suppress = e => { if (e.isTrusted) e.stopImmediatePropagation(); };
+          window.addEventListener('scrollend', suppress, true);
+          try {
+            feed.dispatchEvent(new WheelEvent('wheel', {deltaY: 1, bubbles: true}));
+            const scrolled = new Promise(resolve => {
+              const last = () => {
+                if (feed.scrollTop === 3200) {
+                  feed.removeEventListener('scroll', last);
+                  resolve();
+                }
+              };
+              feed.addEventListener('scroll', last);
+            });
+            for (let i = 1; i <= 64; i++) {
+              feed.scrollTo({top: 50 * i, behavior: 'instant'});
+              await new Promise(requestAnimationFrame);
+            }
+            await scrolled;
+            window.writesBeforeScrollEnd = writes;
+            feed.dispatchEvent(new Event('scrollend'));
+          } finally {
+            window.removeEventListener('scrollend', suppress, true);
+          }
+        }"""
     )
-    wait(620)
+    assert ev("writesBeforeScrollEnd") == count
     assert ev("writes") == count + 1 and read()["benchmark"]["scrollTop"] == 3200
-    ok("65 animation frames, one storage write")
+    ok("One storage write for one scrollend, across 64 frames")
     seed({"reuse": point(2075)})
     ev("""()=>{history.pushState({},'', '/app/reuse');setTimeout(()=>{
         feed.replaceChildren(document.createElement('message-content'));bottomNow()
@@ -179,9 +203,12 @@ with sync_playwright() as pw:
     ok("Slow SPA transition reusing a visible scroll container")
     seed({"short": point(3400)})
     ev("history.pushState({},'', '/app/short');mount('div',1400)")
-    wait(6000)
-    at(850)
-    ok("Bounded wait and ratio fallback for shortened history")
+    page.wait_for_function("feed.scrollTop === 0")
+    assert read()["short"]["scrollTop"] == 3400
+    move(620)
+    page.wait_for_function("get('gemini_scroll_data').short?.scrollTop === 620")
+    at(620)
+    ok("An incomplete history does not overwrite the saved point; manual input takes over")
     # Isolated execution world: the app cannot see the userscript's history wrapper.
 
     isolated = browser.new_page()

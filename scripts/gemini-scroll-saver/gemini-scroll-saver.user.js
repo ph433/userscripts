@@ -157,7 +157,14 @@
   function onScrollEnd() { flush(); manual = false; }
 
   function onScroll() {
-    if (AppState.phase !== 'IDLE' || !id || currentId() !== id || (!dragging && !manual)) return;
+    if (!id || currentId() !== id) return;
+    if (restore) {
+      // Gemini can scroll without changing the DOM (e.g. jumping to the bottom).
+      // A wheel, key or scrollbar interaction cancels restore before its scroll.
+      if (!restore.frame) restore.frame = requestAnimationFrame(tick);
+      return;
+    }
+    if (AppState.phase !== 'IDLE' || (!dragging && !manual)) return;
     const point = measure(scroller);
     if (!point) return;
     point.anchor = captureAnchor(scroller);
@@ -198,10 +205,12 @@
   // Bookmark jumps follow actual content/layout, not a network deadline.
   function tickMark(state, el) {
     if (state.frame) cancelAnimationFrame(state.frame);
+    state.frame = null;
     const p = state.point;
     const range = el.scrollHeight - el.clientHeight;
     const anchor = anchorTarget(el, p.anchor);
-    const resized = p.width && Math.abs(el.clientWidth - p.width) > 8;
+    const resized = (p.width && Math.abs(el.clientWidth - p.width) > 8) ||
+      (p.height && Math.abs(el.clientHeight - p.height) > 8);
     const missing = p.anchor ? anchor === null :
       !resized && (range + 0.5 < p.scrollTop || (p.range && range + 64 < p.range));
     if (range <= 0 || missing) {
@@ -240,8 +249,15 @@
         state.arrived = true;
         AppState.set('IDLE');
         if (state.fromMark) ui?.feedback('done', 'Đã đến dấu trang');
-        const point = measure(el);
-        if (point) { pending = {chat: id, point}; flush(); }
+        // Restoring the last position must not overwrite that saved position.
+        if (state.fromMark) {
+          const point = measure(el);
+          if (point) {
+            point.anchor = captureAnchor(el);
+            pending = {chat: id, point};
+            flush();
+          }
+        }
       }
     }
     // Continue correcting late layout changes until the user takes control.

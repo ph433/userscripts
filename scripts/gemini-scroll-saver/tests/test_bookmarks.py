@@ -90,24 +90,24 @@ with sync_playwright() as pw:
     anchored_fixture = fixture.replace("else mount()", """else {
       mount();
       if(location.pathname.endsWith('/anchor')) {
+        feed.style.overflowAnchor="none";
         const msg=feed.querySelector('message-content');
         msg.innerHTML='<div id="spacer" style="height:1000px"></div><p style="margin:0;height:180px">Unique saved paragraph</p>';
-        if(sessionStorage.getItem('expand-anchor')) setTimeout(()=>{
-          document.getElementById('spacer').style.height='1700px';
-        }, 800);
+        window.expandAnchor = () => { document.getElementById('spacer').style.height='1700px'; };
       }
     }""")
     page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=anchored_fixture))
     page.goto(base + "/u/2/app/anchor")
     add("Anchor", 1050)
     assert page.evaluate("get('gemini_scroll_bookmarks').anchor.items[0].anchor.text") == "Unique saved paragraph"
-    page.evaluate("sessionStorage.setItem('expand-anchor','1')")
     page.goto(base + "/u/2/app/beta")
     toggle.click()
     page.get_by_label("Đến Anchor").click()
     page.wait_for_url(base + "/u/2/app/anchor")
     expect(toggle).to_have_attribute("data-state", "done", timeout=8000)
-    assert abs(page.evaluate("feed.scrollTop") - 1750) <= 1
+    assert abs(page.evaluate("feed.scrollTop") - 1050) <= 1
+    page.evaluate("expandAnchor()")
+    page.wait_for_function("Math.abs(feed.scrollTop - 1750) <= 1")
     assert not errors, errors
     print("PASS Cross-chat text anchor survives delayed layout shift")
     browser.close()
