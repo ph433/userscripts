@@ -243,4 +243,38 @@ with sync_playwright() as pw:
     ev("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     at(777)
     ok("Cross-chat anchor, partial history, late reflow, manual interruption")
+    # Legacy mark: Gemini snaps back to bottom before the lazy loader is ready.
+    old = dict(point(3100), name="Legacy", range=4000, width=ev("feed.clientWidth"), height=400)
+    ev("p => GM_setValue('gemini_scroll_bookmarks', {legacy:{items:[p],updatedAt:p.updatedAt}})", old)
+    page.locator(".toggle").click()
+    with page.expect_navigation():
+        page.get_by_label("Đến Legacy", exact=True).click()
+    ev("""() => {
+        mount('div', 1400);
+        window.hits = 0;
+        feed.addEventListener('scroll', () => {
+            if (feed.scrollTop !== 0) return;
+            if (++hits === 1) bottomNow();
+            else if (hits === 2) feed.firstChild.style.height = '4400px';
+        });
+    }""")
+    page.add_script_tag(content=script)
+    page.wait_for_function("hits >= 2 && feed.scrollTop === 3100")
+    page.locator(".toggle[data-state=done]").wait_for()
+    first = ev("feed.scrollTop")
+    move(600)
+    page.locator(".toggle").click()
+    page.get_by_label("Đến Legacy", exact=True).click()
+    page.locator(".toggle[data-state=done]").wait_for()
+    at(first)
+    ok("First cross-chat jump matches second click after Gemini bottom reset")
+    ev("""p => {
+        sessionStorage.setItem('gemini_scroll_pending_jump', JSON.stringify({chat:'legacy',time:p.updatedAt}));
+        swap('/app/middle');
+        swap('/app/legacy');
+    }""", old)
+    page.locator(".toggle[data-state=done]").wait_for()
+    at(first)
+    assert not ev("sessionStorage.getItem('gemini_scroll_pending_jump')")
+    ok("Bookmark survives an intermediate SPA route")
     browser.close()

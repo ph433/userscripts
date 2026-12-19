@@ -1,5 +1,10 @@
 # Lịch sử thay đổi
 
+## 1.1.4
+
+- Khi mở dấu từ chat khác, tiếp tục tải lịch sử nếu Gemini kéo về đáy trong lúc tìm. Dấu cũ không còn báo thành công theo tỷ lệ của phần lịch sử chưa tải đủ ở cùng chiều rộng.
+- Giữ yêu cầu nhảy dấu qua trang chuyển tiếp và chỉ lấy ra khi tới đúng chat.
+
 ## 1.1.3
 
 - Từ bản 1.1.0, sửa lỗi nhảy dấu giữa các chat khi Gemini tải thêm lịch sử hoặc thay đổi bố cục. Dấu mới lưu mã băm và độ lệch của đoạn đang đọc. Dấu cũ tiếp tục dùng tọa độ hoặc tỷ lệ.

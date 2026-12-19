@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.1.3
+// @version      1.1.4
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
@@ -170,9 +170,11 @@
     try {
       const raw = sessionStorage.getItem(JUMP);
       if (!raw) return;
-      sessionStorage.removeItem(JUMP);
       const ref = JSON.parse(raw);
-      if (ref.chat === chat && (!ref.expires || ref.expires > Date.now())) {
+      // Gemini may briefly display an intermediate route before the requested chat.
+      if (ref.chat !== chat) return;
+      sessionStorage.removeItem(JUMP);
+      if (!ref.expires || ref.expires > Date.now()) {
         return read(BOOKMARKS)[chat]?.items.find(p => p.updatedAt === ref.time);
       }
     } catch { /* Normal position restoration still works without session storage. */ }
@@ -205,27 +207,30 @@
     if (!el.clientHeight || range <= 0) return;
     const anchor = p.anchor;
     const node = anchor && locateAnchor(el, anchor);
-    if (el.closest('[aria-busy="true"]') || el.querySelector('[aria-busy="true"]')) return;
+    if (el.closest('[aria-busy="true"]') || node?.closest('[aria-busy="true"]') ||
+        el.querySelector('infinite-scroller[aria-busy="true"], [data-test-id="chat-history"][aria-busy="true"]')) return;
     const resized = p.width && (Math.abs(el.clientWidth - p.width) > 8 ||
       Math.abs(el.clientHeight - p.height) > 8);
-    const missing = anchor ? !node : !resized && range < (p.range || p.scrollTop);
+    // Legacy coordinates refer to the full history. A shorter viewport range
+    // alone is harmless when only the height of the reading area changed.
+    const sameWidth = !p.width || Math.abs(el.clientWidth - p.width) <= 8;
+    const savedHeight = (p.range || p.scrollTop) + (p.height || el.clientHeight);
+    const missing = anchor ? !node : sameWidth && el.scrollHeight < savedHeight;
     const go = top => el.scrollTo({ top, behavior: 'instant' });
-    if (missing && state.nudged !== range) {
+    if (missing) {
+      // React to Gemini pulling us away from the top even if range is unchanged.
+      // Nudge at most once per batch when already at the top, then wait for events.
+      const batch = el.querySelector(MESSAGE);
+      const fresh = state.nudged !== range || state.batch !== batch;
       state.nudged = range;
-      // A real top edge transition lets Gemini request an older batch.
-      if (el.scrollTop <= 0) {
-        go(1);
-        state.toTop = true;
-      } else go(0);
+      state.batch = batch;
+      if (el.scrollTop > 0) go(0);
+      else if (fresh) go(1);
       return;
     }
-    if (state.toTop) {
-      state.toTop = false;
-      if (missing) return go(0);
-    }
-    if (missing && anchor) return;
+    state.nudged = -1;
     const raw = node ? el.scrollTop + node.getBoundingClientRect().top - viewportTop(el) - anchor.offset :
-      resized || missing ? range * clamp(p.scrollRatio) : p.scrollTop;
+      resized ? range * clamp(p.scrollRatio) : p.scrollTop;
     const target = clamp(raw, range);
     if (Math.abs(el.scrollTop - target) > 0.5) {
       go(target);
@@ -236,7 +241,7 @@
       state.arrived = true;
       ui?.feedback('done', anchor ? 'Đã đến dấu trang' : 'Đã đến vị trí ước tính');
     }
-    if (state.saved !== target && !missing) {
+    if (state.saved !== target) {
       state.saved = target;
       pending = { chat: id, point: measure(el) };
       flush();
