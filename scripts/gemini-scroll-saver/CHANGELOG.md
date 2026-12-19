@@ -1,5 +1,10 @@
 # Lịch sử thay đổi
 
+## 1.1.6
+
+- Tự cuộn lên theo từng đợt để tìm dấu trong lịch sử dài. Theo dõi sự kiện cuộn, chỉ báo tải ở đầu danh sách và tin nhắn mới được chèn, kể cả khi khung chat giữ nguyên chiều cao.
+- Nếu hết lịch sử mà chưa thấy vị trí hoặc người đọc cuộn tay khi dấu còn ở vị trí ước tính, hủy yêu cầu và hướng dẫn tự cuộn. Tin nhắn tải muộn không kéo người đọc trở lại sau khi hủy.
+
 ## 1.1.5
 
 - Sửa lỗi kẹt ở đầu chat với nút ba chấm khi lịch sử ngắn hơn lúc lưu hoặc đoạn văn đã thay đổi. Sau khi đã cuộn lên đầu, script dùng tọa độ còn tới được hoặc tỷ lệ cuộn.

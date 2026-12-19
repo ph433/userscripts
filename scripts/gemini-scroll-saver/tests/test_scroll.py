@@ -268,6 +268,59 @@ with sync_playwright() as pw:
     at(2225)
     assert read()["anchor"]["scrollTop"] == 2225
     ok("Already at oldest turn: provisional jump, then exact anchor without a second click")
+    # Two real top crossings. The platform only accepts a request if we scroll
+    # out of its trigger area first, and reuses its DOM node between pages.
+    boot("/app/away")
+    seed({"anchor": point(502)})
+    page.locator(".toggle").click()
+    with page.expect_navigation():
+        page.get_by_label("Đến Cross chat", exact=True).click()
+    ev("""() => {
+        feed.style.overflowAnchor = 'none';
+        feed.firstChild.textContent = 'Latest batch';
+        feed.scrollTo({top:0, behavior:'instant'});
+        let armed = false;
+        window.loads = 0;
+        window.leftDuringLoad = false;
+        feed.addEventListener('scroll', () => {
+            if (feed.querySelector('mat-spinner') || feed.getAttribute('aria-busy') === 'true') {
+                if (feed.scrollTop > 0) leftDuringLoad = true;
+                return;
+            }
+            if (feed.scrollTop >= feed.clientHeight / 2) armed = true;
+            if (!armed || feed.scrollTop !== 0) return;
+            armed = false;
+            if (++loads === 1) {
+                const spinner = document.createElement('mat-spinner');
+                spinner.style.cssText = 'display:block;position:absolute;width:16px;height:16px';
+                feed.prepend(spinner);
+            } else feed.setAttribute('aria-busy','true');
+        });
+    }""")
+    page.add_script_tag(content=script)
+    page.wait_for_function("loads === 1 && feed.querySelector('mat-spinner')")
+    page.locator('.toggle[title*="Đang tải tin nhắn"]').wait_for()
+    at(0)
+    assert read()["anchor"]["scrollTop"] == 502
+    ev("""() => {
+        feed.querySelector('message-content').textContent = 'Middle batch';
+        feed.querySelector('mat-spinner').remove();
+    }""")
+    page.wait_for_function("loads === 2 && feed.getAttribute('aria-busy') === 'true'")
+    page.locator('.toggle[title*="Đang tải tin nhắn"]').wait_for()
+    ev("""() => {
+        feed.firstChild.innerHTML = '<div style="height:1700px"></div><p style="height:600px;margin:0">unique paragraph</p>';
+        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }""")
+    at(0)
+    assert not ev("leftDuringLoad")
+    assert read()["anchor"]["scrollTop"] == 502
+    ev("feed.removeAttribute('aria-busy')")
+    page.locator(".toggle[data-state=done]").wait_for()
+    at(1825)
+    assert ev("loads") == 2
+    assert read()["anchor"]["scrollTop"] == 1825
+    ok("One click loads two history batches and waits through spinner and busy states")
     # Legacy mark: Gemini snaps back to bottom before the lazy loader is ready.
     old = dict(point(3100), name="Legacy", range=4000, width=ev("feed.clientWidth"), height=400)
     ev("p => GM_setValue('gemini_scroll_bookmarks', {legacy:{items:[p],updatedAt:p.updatedAt}})", old)
@@ -330,4 +383,18 @@ with sync_playwright() as pw:
     ev("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     at(320)
     ok("Manual input releases approximate bookmark before late content")
+    page.locator(".toggle[data-state=error]").wait_for()
+    assert "Hãy tự cuộn lên" in page.locator(".notice").inner_text()
+    page.locator(".toggle").click()
+    assert not page.locator(".notice").count()
+    # An explicit end of history cancels immediately. No subsequent data can
+    # resurrect the old jump, even when the requested coordinates become valid.
+    ev("feed.firstChild.style.height='1400px'; feed.dataset.hasMore='false'")
+    page.get_by_label("Đến Legacy", exact=True).click()
+    page.locator(".toggle[data-state=error]").wait_for()
+    assert "Không tìm thấy" in page.locator(".notice").inner_text()
+    ev("feed.firstChild.style.height='4400px'; delete feed.dataset.hasMore")
+    ev("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    at(320)
+    ok("Visible manual-scroll notice on interruption or explicit end of history")
     browser.close()

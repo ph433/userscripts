@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.1.5
+// @version      1.1.6
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
@@ -154,8 +154,11 @@
     store(POSITIONS, data);
   }
 
-  function onScroll() {
-    if (restore?.fromMark) return scheduleSearch();
+  function onScroll(event) {
+    if (restore?.fromMark) {
+      onHistoryScrollEnd(event);
+      return scheduleSearch();
+    }
     if (restore || !id || currentId() !== id || (!dragging && performance.now() > manualUntil)) return;
     const point = measure(scroller);
     if (!point) return;
@@ -182,7 +185,7 @@
 
   function cancelRestore() {
     clearTimeout(retryTimer);
-    if (restore?.fromMark && !restore.arrived) ui?.feedback();
+    if (restore?.fromMark && restore.result !== 'done') ui?.feedback();
     if (restore?.fromMark) {
       resize.disconnect();
       if (scroller) resize.observe(scroller);
@@ -200,25 +203,62 @@
     else tick();
   }
 
-  // Probe the top once per batch. Reaching the top is itself a signal:
-  // the oldest batch may never produce another DOM mutation.
+  // Only the history loader matters. Ignore progress bars in replies or the composer.
+  const HISTORY_LOADER = 'mat-spinner, mat-progress-spinner, [role="progressbar"], ' +
+    'loading-indicator, .loading-spinner, [data-test-id="loading-indicator"]';
+  const NOT_FOUND = 'Không tìm thấy vị trí đã lưu. Hãy tự cuộn lên để tải thêm rồi chọn lại dấu.';
+
+  function loadingHistory(el, first) {
+    const list = first?.closest(LIST) || el;
+    if ([el, list].some(n => n.matches('[aria-busy="true"], [data-loading="true"]'))) return true;
+    for (const loader of el.querySelectorAll(HISTORY_LOADER)) {
+      if (loader.closest(MESSAGE + ', ' + EXCLUDE + ', [hidden], [aria-hidden="true"]')) continue;
+      if (first && !(loader.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+      if (loader.getClientRects().length && getComputedStyle(loader).visibility !== 'hidden') return true;
+    }
+    return false;
+  }
+
+  function missBookmark() {
+    cancelRestore();
+    ui?.feedback('error', NOT_FOUND);
+  }
+
+  // Re-enter the loader's trigger area from outside it, including when Gemini
+  // prepends messages without moving scrollTop. A one-pixel nudge may stay inside.
   function requestHistory(state, el, range, first) {
+    const head = first && fingerprint(first.querySelector('user-query') || first);
     let probe = state.probe;
-    if (!probe || probe.el !== el || probe.first !== first || probe.range !== range) {
-      probe = state.probe = { el, first, range, reached: false };
-      if (el.scrollTop <= 0) {
-        el.scrollTo({ top: 1, behavior: 'instant' });
+    if (!probe || probe.el !== el || probe.first !== first || probe.head !== head ||
+        range > probe.range) {
+      probe = state.probe = { el, first, head, range, phase: 'approach' };
+      if (state.arrived) {
+        state.arrived = false;
+        state.result = 'waiting';
+        ui?.feedback('waiting', 'Đang tìm vị trí…');
+      }
+      const approach = Math.min(range, el.clientHeight);
+      if (el.scrollTop <= 0 || Math.abs(el.scrollTop - approach) > 1) {
+        el.scrollTo({ top: approach, behavior: 'instant' });
         return true;
       }
     }
-    if (probe.reached) return false;
+    if (probe.phase === 'settled') return false;
     if (el.scrollTop > 0) {
-      // Gemini can reset the viewport to the bottom before our scroll event.
+      probe.phase = 'ascending';
       el.scrollTo({ top: 0, behavior: 'instant' });
-      return true;
     }
-    probe.reached = true;
-    return false;
+    // Only the scroll event handler can finish this step. A resize or a change
+    // to a CSS class can arrive before the page handles its own scroll event.
+    return true;
+  }
+
+  function onHistoryScrollEnd(event) {
+    const probe = restore?.probe;
+    if (!probe || probe.el !== scroller || probe.phase === 'settled' || scroller.scrollTop > 0) return;
+    if (event.type === 'scroll' && 'onscrollend' in event.currentTarget) return;
+    probe.phase = 'settled';
+    scheduleSearch();
   }
 
   // A jump remains anchored through late layout shifts until input, send or navigation.
@@ -229,11 +269,24 @@
     const node = p.anchor && locateAnchor(el, p.anchor);
     const resized = p.width && (Math.abs(el.clientWidth - p.width) > 8 ||
       Math.abs(el.clientHeight - p.height) > 8);
-    const sameWidth = !p.width || Math.abs(el.clientWidth - p.width) <= 8;
     const savedHeight = (p.range || p.scrollTop) + (p.height || el.clientHeight);
-    const missing = p.anchor ? !node : sameWidth && el.scrollHeight < savedHeight;
+    const missing = p.anchor ? !node : el.scrollHeight < savedHeight;
+    const first = el.querySelector(MESSAGE);
+    const loading = loadingHistory(el, first);
+    if (loading && (missing || (state.probe && !state.arrived))) {
+      if (!state.loading) {
+        state.loading = true;
+        state.arrived = false;
+        state.result = 'waiting';
+        ui?.feedback('waiting', 'Đang tải tin nhắn cũ…');
+      }
+      return;
+    }
+    state.loading = false;
     if (missing) {
-      const first = el.querySelector(MESSAGE);
+      if (el.matches('[data-has-more="false"]') || first?.closest('[data-has-more="false"]')) {
+        return missBookmark();
+      }
       if (requestHistory(state, el, range, first)) return;
       // An empty placeholder has no reading position yet. Wait for real content.
       if (p.anchor && !el.textContent.trim() && !el.querySelector('img,video,canvas')) return;
@@ -245,13 +298,16 @@
     const raw = node ? el.scrollTop + node.getBoundingClientRect().top - viewportTop(el) - p.anchor.offset :
       useRatio ? range * clamp(p.scrollRatio) : p.scrollTop;
     const target = clamp(raw, range);
+    // Once estimated, let the reader move freely. Only genuine new history or
+    // a matching anchor should take control again.
+    if (missing && state.result === 'estimate') return;
     if (Math.abs(el.scrollTop - target) > 1) {
       el.scrollTo({ top: target, behavior: 'instant' });
       return;
     }
 
     // A persistent busy flag must not block scrolling to already rendered text.
-    const busy = el.closest('[aria-busy="true"]') || node?.closest('[aria-busy="true"]') ||
+    const busy = loading || el.closest('[aria-busy="true"]') || node?.closest('[aria-busy="true"]') ||
       el.querySelector('infinite-scroller[aria-busy="true"], [data-test-id="chat-history"][aria-busy="true"]');
     const provisional = missing || Math.abs(raw - target) > 1 || busy;
     const result = provisional ? 'estimate' : 'done';
@@ -261,6 +317,7 @@
       ui?.feedback(result, provisional ? 'Vị trí tạm tính. Sẽ căn lại khi tải thêm nội dung.' :
         node ? 'Đã đến dấu trang' : 'Đã đến vị trí đã lưu');
     }
+    if (!provisional) state.probe = null;
     if (!provisional && state.saved !== target) {
       state.saved = target;
       pending = { chat: id, point: measure(el) };
@@ -333,11 +390,13 @@
   function bind(el) {
     const target = node => node === document.scrollingElement ? document : node;
     target(scroller)?.removeEventListener('scroll', onScroll);
+    target(scroller)?.removeEventListener('scrollend', onHistoryScrollEnd);
     resize.disconnect();
     scroller = el;
     marker = el?.querySelector(MESSAGE);
     if (!el) return;
     target(el).addEventListener('scroll', onScroll, { passive: true });
+    target(el).addEventListener('scrollend', onHistoryScrollEnd, { passive: true });
     resize.observe(el);
     if (restore) {
       restore.started = restore.holdUntil = 0;
@@ -427,7 +486,8 @@
 
   function inputScroll() {
     if (!id || (!scroller && !restore?.fromMark) || currentId() !== id) return;
-    cancelRestore();
+    if (restore?.result === 'estimate') missBookmark();
+    else cancelRestore();
     manualUntil = performance.now() + 850;
   }
 
@@ -498,7 +558,8 @@
       if (id !== currentId()) navigate();
       else if (!scroller?.isConnected || restore) scheduleSearch();
     }).observe(document.body, { childList: true, subtree: true, characterData: true,
-      attributes: true, attributeFilter: ['aria-busy', 'hidden', 'style', 'class'] });
+      attributes: true, attributeFilter: ['aria-busy', 'aria-hidden', 'data-loading',
+        'data-has-more', 'hidden', 'style', 'class'] });
     document.addEventListener('load', () => {
       if (!scroller || restore?.fromMark) scheduleSearch();
     }, true);
@@ -545,6 +606,9 @@
         @keyframes check{from{stroke-dashoffset:25}to{stroke-dashoffset:0}}
       }
       .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+      .notice{position:absolute;right:46px;top:50%;transform:translateY(-50%);width:min(270px,calc(100vw - 110px));
+        padding:10px 12px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:12px;
+        box-shadow:0 4px 18px #132d5817;font-size:14px;pointer-events:none}
       .filters{display:flex;gap:4px;margin:5px 0}
       .filters button{flex:auto;font-size:13px}
       .filters [aria-pressed=true]{background:var(--soft);color:var(--blue);font-weight:600}
@@ -560,8 +624,12 @@
       small,p,.remove{color:var(--dim)}p{margin:10px 3px 4px;font-size:13px}
     `;
     const toggle = button(root, '', 'Dấu trang', () => {
+      if (toggle.dataset.state === 'error') feedback();
       if (restore?.fromMark && !restore.arrived) return cancelRestore();
-      if (restore?.fromMark) cancelRestore();
+      if (restore?.fromMark) {
+        cancelRestore();
+        feedback();
+      }
       if (!panel.hidden) return close();
       panel.hidden = false;
       toggle.setAttribute('aria-expanded', 'true');
@@ -587,6 +655,7 @@
       clearTimeout(feedbackTimer);
       toggle.dataset.state = state;
       toggle.title = message || 'Dấu trang';
+      live.className = state === 'error' ? 'notice' : 'sr';
       live.textContent = message;
       const glyph = {
         done: 'M4 12.5 9.5 18 20 6',
@@ -600,8 +669,9 @@
       path.setAttribute('stroke-width', '3');
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
-      if (state === 'waiting') toggle.title = 'Đang tìm vị trí… Bấm để dừng';
-      else if (state) feedbackTimer = setTimeout(() => feedback(), 1600);
+      if (state === 'waiting') toggle.title = message + ' Bấm để dừng';
+      else if (state === 'error') toggle.title = 'Đóng thông báo và mở dấu trang';
+      else if (state === 'done') feedbackTimer = setTimeout(() => feedback(), 1600);
     }
     const panel = make('section', root);
     const head = make('header', panel, 'Dấu trang');
