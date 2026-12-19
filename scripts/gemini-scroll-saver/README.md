@@ -1,29 +1,39 @@
 # Gemini Scroll Position Saver
 
-Userscript dành cho Violentmonkey và Tampermonkey trên https://gemini.google.com/.
+Userscript dành cho Violentmonkey và Tampermonkey. Lưu dấu tại vị trí đọc trên các trang HTTP/HTTPS có thể cuộn. Riêng chat Gemini vẫn tự lưu và khôi phục vị trí đọc.
 
 ## Cài đặt
 
 1. Cài [Violentmonkey](https://violentmonkey.github.io/get-it/) hoặc [Tampermonkey](https://www.tampermonkey.net/). Chỉ bật một bản script trong một tiện ích.
 2. [Cài hoặc cập nhật từ GitHub](https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js). Kiểm tra tên và quyền rồi xác nhận trong tiện ích. Nếu trình duyệt chỉ hiện văn bản, hãy sao chép toàn bộ mã vào trình biên tập của tiện ích và lưu.
-3. Tải lại tab Gemini. Nếu trình duyệt yêu cầu, vào trang quản lý tiện ích, chọn tiện ích vừa cài, bật quyền chạy userscript và cho phép truy cập gemini.google.com.
+3. Tải lại tab Gemini. Nếu trình duyệt yêu cầu, vào trang quản lý tiện ích, chọn tiện ích vừa cài, bật quyền chạy userscript và cho phép truy cập các trang bạn muốn dùng. Bản 1.2.0 khai báo `http://*/*` và `https://*/*`. Giữ tên và namespace cũ khi nâng cấp để dùng lại dấu Gemini.
 
 ## Cập nhật
 
 Từ bản 1.0.1, tiện ích kiểm tra phiên bản và tải mã từ cùng một tệp trên nhánh `main`. Bật kiểm tra cập nhật trong trình quản lý userscript để nhận phiên bản mới theo lịch của tiện ích. Nếu đang dùng 1.0.0, hãy thử kiểm tra cập nhật thủ công. Nếu tiện ích chưa nhận bản mới, mở liên kết cài đặt ở trên và cập nhật bản hiện tại. Không cần gỡ bản cũ. Sao lưu các chỉnh sửa mã cá nhân trước khi cập nhật.
 
-## Dấu trang giữa các cuộc trò chuyện
+## Đọc và mở dấu
 
-Bấm nút dấu trang bên phải. **Tất cả** xếp chat hiện tại lên đầu. **Chat này** chỉ hiện các dấu của chat đang mở.
+Bấm nút ở cạnh phải để mở danh sách. Chọn **Tất cả** hoặc lọc **Chat này / Trang này**.
 
-1. Ở chat A, chọn dòng có nhãn **Mở chat** để mở chat B trong cùng tab. Hãy lưu nội dung đang soạn trước. Lần này script để Gemini tự đặt vị trí ban đầu, kể cả khi chat B đã có vị trí đọc tự lưu.
-2. Ở chat B, mở lại danh sách và chọn dấu muốn đọc. Chỉ lúc này script mới cuộn đến dấu. Bạn có thể chọn một dấu khác trong chat B. Nếu chat chưa cuộn được, hãy chọn lại khi nội dung đã tải đủ.
+- **Nhóm xanh lá** là URL đang xem. Chọn một dấu **Sẵn sàng** để cuộn tới đoạn đã lưu. Con số % là vị trí khi lưu dấu, không phải phần trăm tải trang.
+- **Nhóm xanh dương** là URL khác. **Mở chat** và **Mở trang** chỉ chuyển tới liên kết trong cùng tab. Ở trang đích, mở lại danh sách và chọn dấu muốn đọc. Gemini cũng bỏ qua việc tự khôi phục trong lần mở đó.
+- Dấu mới phân biệt toàn bộ URL, kể cả tham số sau `?` và phần sau `#`. Trình duyệt có thể tự cuộn đến một mục mà URL trỏ tới. Dấu Gemini đời cũ được đối chiếu theo đường dẫn chat và tài khoản đã lưu.
 
-Bạn cũng có thể mở danh sách từ trang tạo chat. Khi mở chat bình thường hoặc nhấn F5, script vẫn khôi phục vị trí đọc đã lưu.
+| Trạng thái | Hành động |
+| --- | --- |
+| Sẵn sàng | Nội dung và vùng cuộn cho phép nhảy tới vị trí. |
+| Đang tải | Chờ trang dựng nội dung. Trạng thái tự cập nhật khi danh sách đang mở. |
+| Chưa thấy đoạn / Chưa tải đủ | Trên web thường, cuộn để tải thêm rồi chọn dấu. Trong Gemini, bấm dấu để script thử tải lịch sử. |
+| Chưa cuộn được | Chọn lại khi chat đã có thanh cuộn. |
 
-Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi script đã xác nhận vị trí cuộn. Ba chấm báo đang tìm vị trí. Script tự cuộn lên để Gemini tải lịch sử, chờ chỉ báo tải ở đầu chat biến mất và tìm lại dấu sau mỗi đợt. Bấm nút ba chấm hoặc cuộn tay để dừng.
+Trong Gemini, nút ba chấm và thanh động báo đang tìm. Bấm nút hoặc cuộn tay để dừng. Dấu ✓ báo đã lưu hoặc đã tới vị trí. Dấu ≈ báo vị trí tạm tính, không ghi đè vị trí đọc cũ. Khi Gemini báo hết lịch sử hoặc bạn cuộn tay tại vị trí tạm tính, script dừng và hiện hướng dẫn.
 
-Ký hiệu ≈ cho biết vị trí chỉ là ước tính. Script không ghi đè vị trí đọc cũ và vẫn có thể căn lại nếu Gemini tải thêm tin nhắn. Khi Gemini báo hết lịch sử mà chưa thấy dấu hoặc khi bạn cuộn tay lúc chưa tìm thấy đoạn gốc, script hủy yêu cầu và hiện hướng dẫn. Hãy tự cuộn lên để tải thêm rồi bấm nút dấu trang để chọn lại dấu. Dấu cũ chỉ cho vị trí ước tính. Hãy lưu lại dấu ở đoạn muốn đọc để tăng độ chính xác. Nếu bạn bật chế độ giảm chuyển động, nút vẫn đổi biểu tượng và màu.
+## Trang web thông thường
+
+Cuộn đến đoạn cần đọc, mở nút dấu trang, nhập tên nếu muốn và chọn **Lưu**. Script ưu tiên thanh cuộn cả trang, rồi tìm khung đọc chính. Trang ngắn chưa có vùng cuộn không hiện nút. Nếu trang dài thêm, nút sẽ hiện khi script nhận ra khung cuộn.
+
+Không tự lưu lịch sử đọc ngoài chat Gemini. Script không chạy trong iframe. Trang có nhiều khung cuộn, nội dung ảo hóa, Shadow DOM đóng, trình đọc PDF riêng hoặc trang bị trình duyệt chặn userscript có thể không hoạt động như mong muốn.
 
 ## Thử ngay trên Gemini
 
@@ -39,8 +49,9 @@ Script dùng kho dữ liệu của tiện ích. Script đọc đoạn văn trên
 
 - `gemini_scroll_data` chứa ID chat, tọa độ, tỷ lệ cuộn, thời điểm lưu, phạm vi cuộn và kích thước vùng đọc. Mỗi lần khởi động, script xóa vị trí tự động cũ hơn 30 ngày. Kho này giữ tối đa 200 chat gần nhất theo thời điểm ghi.
 - `gemini_scroll_bookmarks` chứa các tọa độ và tên dấu bạn nhập. Mỗi dấu mới ghi thêm tiền tố đường dẫn tài khoản, ví dụ `/u/2/app/`. Dấu cũ dùng tài khoản đang mở. Người dùng chung hồ sơ trình duyệt và tiện ích có thể thấy tên các dấu. Dấu thủ công không hết hạn sau 30 ngày. Kho này giữ tối đa 200 chat có dấu được chỉnh sửa gần nhất. Tránh dùng thông tin nhạy cảm làm tên dấu.
-- Có thể xóa hai khóa trên trong mục lưu trữ của script nếu tiện ích hỗ trợ. Tắt script chỉ ngừng chạy, không xóa dữ liệu đã lưu.
-- Khi chọn **Mở chat**, script chỉ ghi ID chat đích vào `sessionStorage` của tab để bỏ qua khôi phục tự động cho lần mở này. Script xóa ID đó khi tới đúng chat. Tên dấu và tọa độ ở lại trong kho của tiện ích.
+- Có thể xóa hai khóa Gemini trên trong mục lưu trữ của script nếu tiện ích hỗ trợ. Tắt script chỉ ngừng chạy, không xóa dữ liệu đã lưu.
+- `scroll_page_bookmarks` lưu tối đa 200 URL web gần nhất, mỗi URL tối đa 20 dấu. Dấu mới lưu URL đầy đủ, tiêu đề trang, tên dấu, tọa độ và mã băm của đoạn nếu có. Tránh lưu liên kết chứa mã đăng nhập hay thông tin nhạy cảm. Dấu dùng chung trong cùng hồ sơ và trình quản lý userscript.
+- Khi chọn **Mở chat**, script tạm ghi ID chat đích vào `sessionStorage` khi đang ở Gemini hoặc khóa `gemini_scroll_from_web` trong kho tiện ích khi đi từ website khác. ID được lấy ra khi đến đúng chat. Dấu mở từ website khác có thể bị tab khác cùng mở chat đó nhận trước.
 - Vị trí được ghi sau 500 ms không cuộn hoặc sớm hơn khi rời chat, ẩn tab hay tải lại. Riêng khi tự khôi phục vị trí đọc mà không chọn dấu, script kiểm tra lại khoảng 1,5 giây để xử lý khi Gemini tự kéo xuống đáy. Nếu thiếu lịch sử, script thử cuộn lên đầu tối đa khoảng 5,5 giây. Khi kích thước vùng đọc thay đổi hoặc không tải được đủ nội dung, script dùng tỷ lệ.
 - Tọa độ có thể lệch khi Gemini thay đổi bố cục, chỉ dựng một phần lịch sử, tải ảnh chậm hoặc sửa nội dung phía trên. Script không tìm lại đoạn văn theo từ khóa. Cấu trúc DOM của Gemini có thể thay đổi. Khi cần cập nhật bộ chọn, kiểm tra các hằng LIST, MESSAGE và COMPOSER.
 - Bản thử trên trang cài đặt dùng hai bài đọc mẫu và bộ nhớ cục bộ riêng. Dữ liệu thử không chuyển qua Gemini.

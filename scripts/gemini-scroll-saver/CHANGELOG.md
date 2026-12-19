@@ -1,5 +1,11 @@
 # Lịch sử thay đổi
 
+## 1.2.0
+
+- Mở rộng phạm vi chạy sang HTTP và HTTPS. Ngoài chat Gemini, nút chỉ hiện khi tìm được vùng đọc cuộn dọc. Chỉ lưu dấu web khi người dùng bấm **Lưu**.
+- Phân biệt **Chat này / Trang này** với **Chat khác / Trang khác**. Dấu ở URL khác chỉ mở liên kết. Chọn lại dấu tại URL đích để cuộn tới vị trí.
+- Hiển thị trạng thái của từng dấu khi nội dung thay đổi. Các dấu Gemini cũ tiếp tục dùng được. Dữ liệu của web thường được lưu riêng.
+
 ## 1.1.7
 
 - Chọn **Mở chat** ở dấu của chat khác chỉ mở URL. Script bỏ qua cả vị trí đọc tự lưu trong lần mở đó, kể cả khi Gemini dựng lại khung chat.

@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.1.7
+// @version      1.2.0
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
-// @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
-// @match        https://gemini.google.com/*
+// @description  Đánh dấu vị trí trên trang web có thể cuộn. Tự lưu vị trí đọc trong chat Gemini.
+// @match        https://*/*
+// @match        http://*/*
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @grant        GM_deleteValue
@@ -17,7 +18,12 @@
 (() => {
   'use strict';
 
+  if (!['http:', 'https:'].includes(location.protocol) || window.top !== window.self) return;
+
   const SHOW_BOOKMARKS = true;
+  const GEMINI = 'https://gemini.google.com';
+  const PAGES = 'scroll_page_bookmarks';
+  const INBOUND = 'gemini_scroll_from_web';
   const POSITIONS = 'gemini_scroll_data';
   const BOOKMARKS = 'gemini_scroll_bookmarks';
   const OPEN_ONLY = 'gemini_scroll_open_only';
@@ -32,7 +38,28 @@
   const EXCLUDE = 'aside, nav, [role="navigation"], mat-sidenav, bard-sidenav, conversations-list, rich-textarea';
   const COMPOSER = 'rich-textarea, input-area-v2, .text-input-field, [data-test-id="input-area"], .ql-editor';
   const clamp = (x, max = 1) => Math.max(0, Math.min(x, max));
-  const currentId = () => location.pathname.match(/(?:^|\/)app\/([a-zA-Z0-9_-]+)(?:\/|$)/)?.[1] || '';
+  const isPage = key => /^https?:\/\//.test(key);
+  const chatId = url => url.origin === GEMINI &&
+    url.pathname.match(/^\/(?:u\/\d+\/)?app\/([a-zA-Z0-9_-]+)(?:\/|$)/)?.[1];
+  function currentId() {
+    if (location.origin === GEMINI && /^\/(?:u\/\d+\/)?app\/?$/.test(location.pathname)) return '';
+    return chatId(location) || location.href;
+  }
+
+  // Older Gemini marks only stored a chat ID and (optionally) an account prefix.
+  function destination(key, point) {
+    try {
+      if (!isPage(key) && !/^[a-zA-Z0-9_-]+$/.test(key)) return null;
+      const prefix = /^\/(?:u\/\d+\/)?app\/$/.test(point.prefix) ? point.prefix :
+        location.origin === GEMINI ? appPrefix() : '/app/';
+      const url = new URL(isPage(key) ? key : point.url || GEMINI + prefix + key);
+      if (!isPage(url.href) || url.username || url.password) return null;
+      if (!isPage(key) && chatId(url) !== key) return null;
+      return url;
+    } catch { return null; }
+  }
+
+  let activeURL;
   let id = null;
   let skipAutoRestore = false;
   let scroller = null;
@@ -108,8 +135,11 @@
   }
 
   function candidates(el, blocks) {
+    const web = isPage(id);
+    if (web && !blocks) return [];
     return [...el.querySelectorAll(blocks ? BLOCK : MESSAGE)].filter(node =>
-      !node.closest(EXCLUDE) && (!blocks || node.closest(MESSAGE)) && node.getClientRects().length);
+      !node.closest(EXCLUDE) && !(web && node.closest('[contenteditable="true"], [role="textbox"]')) &&
+      (!blocks || web || node.closest(MESSAGE)) && node.getClientRects().length);
   }
 
   function captureAnchor(el) {
@@ -133,11 +163,19 @@
     }
   }
 
-  function locateAnchor(el, anchor) {
-    let skip = anchor.after;
-    for (const node of candidates(el, anchor.blocks).reverse()) {
-      if (fingerprint(node) === anchor.key && !skip--) return node;
+  // Index each group of blocks once per panel refresh, even for many bookmarks.
+  function locateAnchor(el, anchor, cache = new Map()) {
+    if (!cache.has(anchor.blocks)) {
+      const keys = new Map();
+      for (const node of candidates(el, anchor.blocks)) {
+        const key = fingerprint(node);
+        if (!key) continue;
+        if (!keys.has(key)) keys.set(key, []);
+        keys.get(key).push(node);
+      }
+      cache.set(anchor.blocks, keys);
     }
+    return cache.get(anchor.blocks).get(anchor.key)?.at(-1 - anchor.after);
   }
 
   function discard() {
@@ -172,16 +210,20 @@
   // Take the destination ID once. A transient SPA route must not consume it.
   function takeOpenOnly(chat) {
     try {
-      if (sessionStorage.getItem(OPEN_ONLY) !== chat) return false;
-      sessionStorage.removeItem(OPEN_ONLY);
-      return true;
-    } catch { return false; }
+      if (sessionStorage.getItem(OPEN_ONLY) === chat) {
+        sessionStorage.removeItem(OPEN_ONLY);
+        return true;
+      }
+    } catch { /* The cross-origin marker uses userscript storage. */ }
+    if (GM_getValue(INBOUND, '') !== chat) return false;
+    GM_deleteValue(INBOUND);
+    return performance.getEntriesByType('navigation')[0]?.type !== 'reload';
   }
 
   // The same visit may mount several scroll containers. Leave each one alone
   // until the user explicitly selects a bookmark in the destination chat.
   function restoreLastPosition() {
-    if (!skipAutoRestore && !restore) beginRestore(read(POSITIONS)[id]);
+    if (!isPage(id) && !skipAutoRestore && !restore) beginRestore(read(POSITIONS)[id]);
   }
 
   function cancelRestore() {
@@ -361,7 +403,51 @@
     retryTimer = setTimeout(tick, 150);
   }
 
+  // Prefer the document on ordinary sites, then the primary reading pane.
+  // Do not treat an editor, sidebar or embedded widget as the page.
+  function webScroller() {
+    const doc = document.scrollingElement;
+    if (doc?.clientHeight && doc.scrollHeight > doc.clientHeight &&
+        !/^(hidden|clip)$/.test(getComputedStyle(doc).overflowY)) return doc;
+    const options = new Set(document.querySelectorAll('main, [role="main"], article'));
+    for (const x of [innerWidth / 2, innerWidth / 3, innerWidth * 2 / 3]) {
+      const node = document.elementsFromPoint(x, innerHeight / 2).find(n => n !== ui?.host);
+      if (node) options.add(node);
+    }
+    let best = null, largest = 0;
+    for (const node of options) {
+      for (let box = node; box && box !== doc; box = box.parentElement) {
+        if (box.clientHeight <= 0 || box.scrollHeight <= box.clientHeight ||
+            box.closest(EXCLUDE + ', textarea, [contenteditable="true"], pre, [role="dialog"]') ||
+            !/^(auto|scroll|overlay)$/.test(getComputedStyle(box).overflowY)) continue;
+        const area = box.clientWidth * box.clientHeight;
+        if (area > largest) { best = box; largest = area; }
+      }
+    }
+    return best;
+  }
+
+  // Readiness is per mark: a list can be long enough for one but not another.
+  function availability(el, point, cache) {
+    if (!el || !el.clientHeight || el.scrollHeight <= el.clientHeight) return ['short', 'Chưa cuộn được'];
+    const web = isPage(id);
+    if (web ? document.readyState === 'loading' || el.closest('[aria-busy="true"]') ||
+        el.querySelector('main[aria-busy="true"], article[aria-busy="true"]') : cache.loading) {
+      return ['loading', 'Đang tải'];
+    }
+    const range = el.scrollHeight - el.clientHeight;
+    const node = point.anchor && locateAnchor(el, point.anchor, cache);
+    if (point.anchor && !node) return ['missing', 'Chưa thấy đoạn'];
+    if (node?.closest('[aria-busy="true"]')) return ['loading', 'Đang tải'];
+    const raw = node ? el.scrollTop + node.getBoundingClientRect().top - viewportTop(el) - point.anchor.offset :
+      point.scrollTop;
+    if (raw < -1 || raw > range + 1 || (!node && point.range && range < point.range &&
+        el.scrollHeight < point.range + (point.height || el.clientHeight))) return ['short', 'Chưa tải đủ'];
+    return ['ready', 'Sẵn sàng', clamp(raw, range)];
+  }
+
   function findScroller() {
+    if (isPage(id)) return webScroller();
     // Prefer the message list. A sidebar or composer may also scroll.
     const main = document.querySelector('main, [role="main"], chat-window');
     for (const root of main ? [main, document] : [document]) {
@@ -445,14 +531,16 @@
   }
 
   function scheduleSearch() {
-    if (!id || searchTimer) return;
+    if (!id || isPage(id) || searchTimer) return;
     frameSearch = !!restore?.fromMark;
     searchTimer = frameSearch ? requestAnimationFrame(search) : setTimeout(search, 80);
   }
 
   function navigate() {
     const next = currentId();
-    if (next === id) return;
+    if (activeURL === location.href) return;
+    const sameChat = next === id && !isPage(id);
+    activeURL = location.href;
     flush();
     cancelRestore();
     previousMarker = next && marker;
@@ -465,17 +553,22 @@
     id = next;
     ui?.close();
     ui?.feedback();
+    if (isPage(id)) {
+      skipAutoRestore = true;
+      scheduleLayout();
+      return;
+    }
     const landing = /^\/(?:u\/\d+\/)?app\/?$/.test(location.pathname);
-    if (ui) ui.host.hidden = !id && !(landing && Object.keys(read(BOOKMARKS)).length);
+    if (ui) ui.host.hidden = !id && !(landing && (Object.keys(read(BOOKMARKS)).length || Object.keys(read(PAGES)).length));
     if (!id) return;
-    skipAutoRestore = takeOpenOnly(id);
+    skipAutoRestore = takeOpenOnly(id) || sameChat;
     restoreLastPosition();
     scheduleSearch();
   }
 
   function sent() {
     navigate();
-    if (!id) return;
+    if (!id || isPage(id)) return;
     previousMarker = null;
     discard();
     cancelRestore();
@@ -502,7 +595,7 @@
       !event.target.closest?.('textarea, [contenteditable="true"], [role="listbox"]');
   }
 
-  function listen() {
+  function listenChat() {
     const passive = { capture: true, passive: true };
     for (const type of ['wheel', 'touchmove']) {
       window.addEventListener(type, e => {
@@ -510,7 +603,6 @@
       }, passive);
     }
     window.addEventListener('pointerdown', e => {
-      if (ui && !e.composedPath().includes(ui.host)) ui.close();
       if (!scroller || !inside(e)) return;
       const box = scroller.getBoundingClientRect();
       if (e.button === 1 || (e.target === scroller && (box.right - e.clientX < 22 || e.clientX - box.left < 22))) {
@@ -543,7 +635,28 @@
           /^(send( message| prompt| query)?|gửi( tin nhắn| câu hỏi| yêu cầu| lời nhắc| câu lệnh)?)(?:\s*\(Enter\))?[.!]?$/i.test(label.trim())) sent();
     }, true);
 
-    for (const method of ['pushState', 'replaceState']) {
+  }
+
+  // Coalesce DOM and size changes. Refresh labels in place so focus, the
+  // bookmark list's scroll position and unfinished input survive new content.
+  let layoutFrame;
+  function scheduleLayout() {
+    if (!ui || layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = null;
+      if (activeURL !== location.href) return navigate();
+      ui.refresh();
+    });
+  }
+
+  function listen() {
+    if (location.origin === GEMINI) listenChat();
+    window.addEventListener('pointerdown', e => {
+      if (ui?.isOpen() && !e.composedPath().includes(ui.host)) ui.close();
+    }, {capture: true, passive: true});
+    // Avoid replacing page history methods when native navigation events suffice.
+    const methods = window.navigation && location.origin !== GEMINI ? [] : ['pushState', 'replaceState'];
+    for (const method of methods) {
       const original = history[method];
       try {
         history[method] = function (...args) {
@@ -554,14 +667,22 @@
       } catch { /* Some extension worlds isolate history. Use URL checks below. */ }
     }
     window.addEventListener('popstate', navigate);
+    window.addEventListener('hashchange', navigate);
     window.navigation?.addEventListener('currententrychange', navigate);
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     window.addEventListener('resize', scheduleSearch);
+    window.addEventListener('resize', scheduleLayout);
+    document.addEventListener('readystatechange', scheduleLayout);
+    document.addEventListener('load', scheduleLayout, true);
+    const pageSize = new ResizeObserver(scheduleLayout);
+    pageSize.observe(document.documentElement);
+    pageSize.observe(document.body);
     new MutationObserver(() => {
-      if (ui && !ui.host.isConnected) document.body.append(ui.host);
-      if (id !== currentId()) navigate();
-      else if (!scroller?.isConnected || restore) scheduleSearch();
+      if (ui && !ui.host.isConnected && document.body) document.body.append(ui.host);
+      if (activeURL !== location.href) return navigate();
+      if (!isPage(id) && (!scroller?.isConnected || restore)) scheduleSearch();
+      if (isPage(id) || ui?.isOpen()) scheduleLayout();
     }).observe(document.body, { childList: true, subtree: true, characterData: true,
       attributes: true, attributeFilter: ['aria-busy', 'aria-hidden', 'data-loading',
         'data-has-more', 'hidden', 'style', 'class'] });
@@ -569,11 +690,13 @@
       if (!scroller || restore?.fromMark) scheduleSearch();
     }, true);
     window.addEventListener('pageshow', scheduleSearch);
+    window.addEventListener('pageshow', scheduleLayout);
   }
 
   function addBookmarks() {
     const host = document.createElement('div');
     host.id = 'gemini-scroll-saver';
+    host.hidden = true;
     const root = host.attachShadow({ mode: 'closed' });
     function make(type, parent, text = '', cls = '') {
       const el = document.createElement(type);
@@ -602,6 +725,13 @@
       :focus-visible{outline:2px solid var(--blue)}
       .toggle,section{background:var(--bg);border:1px solid var(--line);box-shadow:0 4px 18px #132d5817}
       .toggle{color:var(--blue);display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:50%}
+      .toggle[data-state=waiting]{position:relative;overflow:hidden}
+      .toggle[data-state=waiting]::after{content:"";position:absolute;bottom:6px;left:7px;right:7px;
+        height:3px;background:var(--blue);border-radius:3px}
+      @media(prefers-reduced-motion:no-preference){
+        .toggle[data-state=waiting]::after{animation:loading 1s ease-in-out infinite alternate}
+        @keyframes loading{from{transform:translateX(-5px) scaleX(.45)}to{transform:translateX(5px) scaleX(.45)}}
+      }
       .toggle[data-state=done]{background:#14774f;color:white;border-color:#14774f}
       .toggle[data-state=error]{background:#b52d29;color:white;border-color:#b52d29}
       @media(prefers-reduced-motion:no-preference){
@@ -617,19 +747,41 @@
       .filters{display:flex;gap:4px;margin:5px 0}
       .filters button{flex:auto;font-size:13px}
       .filters [aria-pressed=true]{background:var(--soft);color:var(--blue);font-weight:600}
-      .group{margin:10px 0 2px 8px;color:var(--dim);font-size:12px;font-weight:600}
+      :host{--ok:#116a4b;--mint:#e4f6ee;--warn:#95520c;--amber:#fff1da}
+      @media(prefers-color-scheme:dark){:host{--ok:#8de2bd;--mint:#183b32;--warn:#ffce85;--amber:#4b341d}}
+      .group{display:flex;align-items:center;gap:7px;padding:7px 9px;border-radius:8px;background:var(--soft);
+        color:var(--blue);font-size:12px;font-weight:600;margin:12px 0 5px}
+      .group.local{background:var(--mint);color:var(--ok)}
+      .group::before{content:"↗";font-size:15px}
+      .group.local::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+      .group em{font-weight:400;color:var(--dim);font-style:normal;flex:1;text-align:right}
+      .group em,.jump .name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+      .jump .summary{flex:1;min-width:0;display:grid;gap:2px;text-align:left}
+      .jump small{font-size:12px}
+      .jump .action{display:inline-flex;align-items:center;gap:5px;color:var(--blue);font-size:12px;
+        font-weight:600;white-space:nowrap;padding:5px 7px;border-radius:7px;background:var(--soft)}
+      .local .action{background:var(--amber);color:var(--warn)}
+      .local [data-state=ready]{background:var(--mint);color:var(--ok)}
+      .local [data-state=ready]::before{content:"✓"}
+      .local [data-state=loading]::before{content:"";width:9px;height:9px;border:2px solid currentColor;
+        border-right-color:transparent;border-radius:50%}
+      @media(prefers-reduced-motion:no-preference){
+        [data-state=loading]::before{animation:spin .8s linear infinite}
+        @keyframes spin{to{transform:rotate(1turn)}}
+      }
+      .row+.row{border-top:1px solid var(--line)}
       .marks{max-height:42vh;overflow:auto;overscroll-behavior:contain}
-      section{position:absolute;right:45px;top:50%;transform:translateY(-50%);width:min(302px,calc(100vw - 78px));max-height:85vh;overflow:auto;border-radius:18px;padding:14px}
+      section{position:absolute;right:45px;top:50%;transform:translateY(-50%);width:min(356px,calc(100vw - 78px));max-height:85vh;overflow:auto;border-radius:18px;padding:14px}
       header,form,.row{display:flex;align-items:center;gap:6px}
       header{font-size:16px;font-weight:600;justify-content:space-between}
       form{margin:10px 0} input{border:1px solid var(--line);flex:1;color:var(--fg)}
       .add{background:#275fc8;color:white;font-weight:600}
       .jump{display:flex;gap:6px;flex:1;text-align:left;justify-content:space-between}
-      .jump span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .jump small{white-space:nowrap}
+      @media(max-width:410px){.jump{flex-direction:column;align-items:flex-start}.jump .summary{max-width:100%}}
       small,p,.remove{color:var(--dim)}p{margin:10px 3px 4px;font-size:13px}
     `;
     const toggle = button(root, '', 'Dấu trang', () => {
+      if (activeURL !== location.href) navigate();
       if (toggle.dataset.state === 'error') feedback();
       if (restore?.fromMark && !restore.arrived) return cancelRestore();
       if (restore?.fromMark) {
@@ -696,92 +848,191 @@
     const list = make('div', panel, '', 'marks');
     const status = make('p', panel);
     status.setAttribute('role', 'status');
+    let localRows = [];
+    let blockedPoint;
+    const paneSize = new ResizeObserver(scheduleLayout);
+    let watched;
     function close(focus = false) {
       panel.hidden = true;
+      localRows = [];
+      blockedPoint = null;
       toggle.setAttribute('aria-expanded', 'false');
       input.value = '';
       if (focus) toggle.focus();
     }
     function update(chat, fn) {
-      const data = read(BOOKMARKS);
+      const bucket = isPage(chat) ? PAGES : BOOKMARKS;
+      const data = read(bucket);
       const items = data[chat]?.items || [];
       const error = fn(items);
       if (error) return void (status.textContent = error);
       if (items.length) data[chat] = { items, updatedAt: Date.now() };
       else delete data[chat];
-      if (!store(BOOKMARKS, data)) return void (status.textContent = 'Không thể lưu thay đổi.');
+      if (!store(bucket, data)) return void (status.textContent = 'Không thể lưu thay đổi.');
       input.value = '';
       render();
       return true;
     }
-    function jumpTo(chat, point) {
-      if (id !== currentId()) return navigate();
+    function openURL(url) {
+      const chat = chatId(url);
+      // sessionStorage cannot cross origins. Only a chat ID is needed to
+      // suppress Gemini auto-restore for an inbound visit from a web page.
+      const inbound = chat && location.origin !== GEMINI;
+      try {
+        if (inbound) GM_setValue(INBOUND, chat);
+        else if (chat) sessionStorage.setItem(OPEN_ONLY, chat);
+        close();
+        location.assign(url.href);
+      } catch {
+        try {
+          if (inbound) GM_deleteValue(INBOUND);
+          else if (chat) sessionStorage.removeItem(OPEN_ONLY);
+        } catch { /* Storage unavailable. */ }
+        feedback('error', 'Không thể mở trang trong tab này.');
+      }
+    }
+
+    function jumpTo(url, point) {
+      if (activeURL !== location.href) return navigate();
       flush();
-      if (chat === id) {
-        if (!findScroller()) {
-          status.textContent = 'Chat này chưa có vùng cuộn. Hãy chọn lại dấu khi có thể cuộn.';
-          return;
-        }
+      if (url.href !== location.href) return openURL(url);
+      const el = findScroller();
+      if (!el) {
+        status.textContent = (isPage(id) ? 'Trang' : 'Chat') + ' này chưa có vùng cuộn. Hãy chọn lại dấu khi có thể cuộn.';
+        return;
+      }
+      if (!isPage(id)) {
         close();
         beginRestore(point, true);
         return;
       }
-      if (!/^[a-zA-Z0-9_-]+$/.test(chat)) return;
-      const prefix = /^\/(?:u\/\d+\/)?app\/$/.test(point.prefix) ? point.prefix : appPrefix();
-      try {
-        // Navigation only. No bookmark identity or position crosses the page load.
-        sessionStorage.setItem(OPEN_ONLY, chat);
-        location.assign(prefix + chat);
-      } catch {
-        try { sessionStorage.removeItem(OPEN_ONLY); } catch { /* Storage unavailable. */ }
-        status.textContent = 'Không thể mở chat trong tab này.';
+      // Never probe the top, simulate chat actions or auto-save on other sites.
+      const [state, , top] = availability(el, point, new Map());
+      if (state !== 'ready') {
+        blockedPoint = point;
+        status.textContent = 'Chưa đủ nội dung. Cuộn để tải thêm rồi chọn lại dấu.';
+        refresh();
+        return;
+      }
+      close();
+      el.scrollTo({top, behavior: 'instant'});
+      requestAnimationFrame(() => {
+        if (url.href !== location.href || !panel.hidden) return;
+        if (el.isConnected && Math.abs(el.scrollTop - top) <= 1) feedback('done', 'Đã đến dấu trang');
+        else feedback('error', 'Vị trí đã thay đổi. Hãy chọn lại dấu.');
+      });
+    }
+
+    function refresh() {
+      if (panel.hidden && !isPage(id)) return;
+      const el = findScroller();
+      if (isPage(id)) {
+        if (host.hidden !== !el) host.hidden = !el;
+        if (!el && !panel.hidden) close();
+      }
+      const watch = !panel.hidden || isPage(id) ? el : null;
+      if (watched !== watch) {
+        paneSize.disconnect();
+        watched = watch;
+        if (watch) {
+          paneSize.observe(watch);
+          if (watch !== document.scrollingElement) {
+            for (const child of watch.children) paneSize.observe(child);
+          }
+        }
+      }
+      if (panel.hidden || !localRows.length) return;
+      const cache = new Map();
+      if (el && !isPage(id)) cache.loading = loadingHistory(el, el.querySelector(MESSAGE));
+      for (const {point, action, jump, name} of localRows) {
+        const [key, label] = availability(el, point, cache);
+        if (blockedPoint === point && key === 'ready') {
+          status.textContent = 'Đã tải đủ. Chọn lại dấu để nhảy.';
+          blockedPoint = null;
+        }
+        if (action.dataset.state === key) continue;
+        action.dataset.state = key;
+        action.textContent = label;
+        jump.title = 'Đến ' + name + ' · ' + label;
       }
     }
+
     function render() {
       list.replaceChildren();
       list.scrollTop = 0;
+      localRows = [];
+      blockedPoint = null;
       form.hidden = !id;
       filters.hidden = !id;
+      hereTab.textContent = isPage(id) ? 'Trang này' : 'Chat này';
+      hereTab.setAttribute('aria-label', hereTab.textContent);
+      hereTab.title = hereTab.textContent;
       allTab.setAttribute('aria-pressed', String(showAll));
       hereTab.setAttribute('aria-pressed', String(!showAll));
-      const data = read(BOOKMARKS);
-      const groups = Object.entries(data)
-        .filter(([chat]) => showAll || chat === id)
-        .sort(([a, left], [b, right]) => Number(b === id) - Number(a === id) ||
-          right.updatedAt - left.updatedAt);
-      let total = 0;
-      for (const [chat, { items }] of groups) {
-        if (showAll) {
-          const label = chat === id ? 'Chat này' : 'Chat · ' + chat.slice(-8);
-          make('div', list, label, 'group');
+      const groups = new Map();
+      const data = Object.assign(read(BOOKMARKS), read(PAGES));
+      for (const [key, value] of Object.entries(data)) {
+        for (const point of value?.items || []) {
+          if (!valid(point)) continue;
+          const url = destination(key, point);
+          if (!url || (!showAll && url.href !== activeURL)) continue;
+          if (!groups.has(url.href)) groups.set(url.href, {url, items: [], time: 0});
+          const group = groups.get(url.href);
+          group.items.push({point, key});
+          group.time = Math.max(group.time, point.updatedAt);
         }
+      }
+      let total = 0;
+      for (const {url, items} of [...groups.values()].sort((a, b) =>
+          Number(b.url.href === activeURL) - Number(a.url.href === activeURL) || b.time - a.time)) {
+        const here = url.href === activeURL;
+        const chat = chatId(url);
+        const group = make('div', list, here ? hereTab.textContent : chat ? 'Chat khác' : 'Trang khác',
+          'group' + (here ? ' local' : ''));
+        const savedTitle = items[0].point.title;
+        const title = chat ? savedTitle || '…' + chat.slice(-8) :
+          url.host + (savedTitle ? ' · ' + savedTitle : url.pathname);
+        make('em', group, title);
+        group.title = url.href;
         total += items.length;
-        for (const p of items) {
-          const row = make('div', list, '', 'row');
-          const name = p.name || 'Vị trí đã lưu';
-          const here = chat === id;
-          const label = here ? 'Đến ' + name : 'Mở chat chứa dấu ' + name;
-          const jump = button(row, '', label, () => jumpTo(chat, p), 'jump');
-          make('span', jump, name);
-          make('small', jump, (here ? '' : 'Mở chat · ') + Math.round(p.scrollRatio * 100) + '%');
-          button(row, '×', 'Xóa ' + name, () => update(chat, all => {
-            const index = all.findIndex(x => x.updatedAt === p.updatedAt);
+        for (const {point, key} of items) {
+          const row = make('div', list, '', 'row' + (here ? ' local' : ''));
+          const name = point.name || 'Vị trí đã lưu';
+          const verb = chat ? 'Mở chat' : 'Mở trang';
+          const label = here ? 'Đến ' + name : verb + ' chứa dấu ' + name;
+          const jump = button(row, '', label, () => jumpTo(url, point), 'jump');
+          const summary = make('span', jump, '', 'summary');
+          make('span', summary, name, 'name');
+          make('small', summary, Math.round(point.scrollRatio * 100) + '%');
+          const action = make('span', jump, here ? '' : verb + ' ↗', 'action');
+          if (here) localRows.push({point, action, jump, name});
+          else jump.title = verb + ' · ' + url.href;
+          button(row, '×', 'Xóa ' + name, () => update(key, all => {
+            const index = all.findIndex(x => x.updatedAt === point.updatedAt);
             if (index >= 0) all.splice(index, 1);
           }), 'remove');
         }
       }
       status.textContent = !total ? (id ? 'Cuộn đến đoạn cần nhớ rồi chọn Lưu.' : 'Chưa có dấu trang.') :
-        showAll ? total + ' dấu trong ' + groups.length + ' cuộc trò chuyện' :
-        total + '/' + MAX_MARKS + ' dấu trong cuộc trò chuyện này';
+        showAll ? total + ' dấu · ' + groups.size + ' trang' : total + '/' + MAX_MARKS + ' dấu';
+      refresh();
     }
     form.onsubmit = e => {
       e.preventDefault();
-      const point = scroller && measure(scroller);
+      if (activeURL !== location.href) return navigate();
+      const el = findScroller();
+      const point = el && measure(el);
+      if (location.username || location.password) {
+        status.textContent = 'Không lưu URL chứa thông tin đăng nhập.';
+        return;
+      }
       if (!point) return void (status.textContent = 'Chưa tìm thấy vùng cuộn.');
       const saved = update(id, items => {
         if (items.length >= MAX_MARKS) return 'Hãy xóa một dấu trước khi lưu thêm.';
         const name = input.value.trim() || 'Vị trí ' + new Date().toLocaleTimeString('vi-VN');
-        items.unshift({ ...point, name, prefix: appPrefix(), anchor: captureAnchor(scroller) });
+        const mark = { ...point, name, title: document.title.trim().slice(0, 100), anchor: captureAnchor(el) };
+        if (!isPage(id)) Object.assign(mark, {url: location.href, prefix: appPrefix()});
+        items.unshift(mark);
       });
       if (saved) feedback('done', 'Đã lưu dấu trang');
     };
@@ -791,10 +1042,10 @@
     });
     close();
     document.body.append(host);
-    return { host, close, feedback };
+    return { host, close, feedback, refresh, isOpen: () => !panel.hidden };
   }
 
-  cleanupOldData();
+  if (location.origin === GEMINI) cleanupOldData();
   if (SHOW_BOOKMARKS) ui = addBookmarks();
   listen();
   navigate();

@@ -1,5 +1,6 @@
 """Browser tests with mocked GM storage and an offline Gemini SPA."""
 
+import json
 import shutil
 from pathlib import Path
 
@@ -464,4 +465,140 @@ with sync_playwright() as pw:
     ev("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     at(320)
     ok("Visible manual-scroll notice on interruption or explicit end of history")
+
+    # Simulate the userscript manager's storage across unrelated origins.
+    web = browser.new_page()
+    web.set_default_timeout(4000)
+    web.on("pageerror", lambda e: errors.append(str(e)))
+    pages = "scroll_page_bookmarks"
+    article = "https://reader.example/book?p=3#reading"
+    nested = "http://pane.example/chapter"
+    chat_url = "https://gemini.google.com/app/webtest"
+    db = {P: {"webtest": point(610)}, B: {"webtest": {
+        "updatedAt": old["updatedAt"], "items": [dict(old, name="Gemini mark")]}}}
+
+    def save_db(msg):
+        if msg.text.startswith("TEST-DB:"):
+            db.clear()
+            db.update(json.loads(msg.text[8:]))
+
+    web.on("console", save_db)
+    body = """<!doctype html><meta charset="utf-8"><title>Reader</title>
+        <style>*{margin:0}#above{height:900px}p{height:400px}#rest{height:2200px}</style>
+        <main><div id="above"></div><p id="target">Chapter three</p><div id="rest"></div></main>"""
+    web.route("**/*", lambda route: route.fulfill(content_type="text/html",
+        body=html if route.request.url.startswith("https://gemini.google.com/") else body))
+    w = web.evaluate
+    toggle = web.locator(".toggle")
+    def install():
+        w("""data => {
+          if (!window.mount) {
+            const attach = Element.prototype.attachShadow;
+            Element.prototype.attachShadow = function () {return attach.call(this,{mode:'open'})};
+          }
+          const sync = () => console.log('TEST-DB:' + JSON.stringify(data));
+          window.GM_getValue = (k, d) => structuredClone(data[k] ?? d);
+          window.GM_setValue = (k, v) => {data[k] = structuredClone(v); sync()};
+          window.GM_deleteValue = k => {delete data[k]; sync()};
+        }""", db)
+        web.add_script_tag(content=script)
+
+    def save_web(name):
+        toggle.click()
+        web.locator("form input").fill(name)
+        web.locator("form button").click()
+        web.locator(".local .action[data-state=ready]").first.wait_for()
+        toggle.click()
+
+    web.goto(article)
+    install()
+    w("window.scrollTo(0,1018)")
+    save_web("Chapter")
+    assert db[pages][article]["items"][0]["anchor"]["offset"] == -118
+    assert list(db[P]) == ["webtest"]
+    w("window.scrollTo(0,0)")
+    toggle.click()
+    assert "Trang này" in web.locator(".group.local").inner_text()
+    assert "Chat khác" in web.locator(".group:not(.local)").inner_text()
+    web.get_by_label("Trang này", exact=True).click()
+    assert web.locator(".jump").count() == 1
+    web.locator("form input").fill("Keep editing")
+    w("document.querySelector('main').setAttribute('aria-busy','true')")
+    web.locator(".action[data-state=loading]").wait_for()
+    w("document.querySelector('main').removeAttribute('aria-busy'); target.textContent='Partial'")
+    web.locator(".action[data-state=missing]").wait_for()
+    web.get_by_label("Đến Chapter", exact=True).click()
+    assert w("scrollY") == 0
+    w("above.style.height='1200px'; target.textContent='Chapter three'")
+    web.locator(".action[data-state=ready]").wait_for()
+    assert web.locator("form input").input_value() == "Keep editing"
+    web.get_by_label("Đến Chapter", exact=True).click()
+    web.wait_for_function("scrollY === 1318")
+    ok("Web page anchor, live readiness, filter, retained input and offset after reflow")
+
+    w("history.pushState({}, '', '/book?p=4#reading')")
+    toggle.click()
+    assert not web.locator(".group.local").count()
+    assert "Mở trang" in web.get_by_label("Mở trang chứa dấu Chapter", exact=True).inner_text()
+    toggle.click()
+    w("history.replaceState({}, '', '/book?p=3#other')")
+    toggle.click()
+    assert not web.locator(".group.local").count()
+    ok("Distinct URL queries and fragments never act as the current page")
+    web.goto(nested)
+    w("document.querySelector('main').style.cssText='height:360px;overflow:auto'")
+    install()
+    w("document.querySelector('main').scrollTop=990")
+    save_web("Nested")
+    w("document.querySelector('main').scrollTop=0")
+    toggle.click()
+    web.get_by_label("Đến Nested", exact=True).click()
+    web.wait_for_function("document.querySelector('main').scrollTop === 990")
+    assert w("scrollY") == 0
+    toggle.click()
+    with web.expect_navigation():
+        web.get_by_label("Mở trang chứa dấu Chapter", exact=True).click()
+    assert web.url == article
+    install()
+    toggle.click()
+    assert w("scrollY") == 0
+    web.get_by_label("Đến Chapter", exact=True).click()
+    web.wait_for_function("scrollY === 1018")
+    ok("HTTP reading pane to HTTPS page: URL only, then explicit local jump")
+
+    toggle.click()
+    with web.expect_navigation():
+        web.get_by_label("Mở chat chứa dấu Gemini mark", exact=True).click()
+    assert web.url == chat_url
+    install()
+    toggle.click()
+    web.locator(".local .action[data-state=ready]").wait_for()
+    assert "Chat này" in web.locator(".group.local").inner_text()
+    assert w("feed.scrollTop") == 4000
+    assert db[P]["webtest"]["scrollTop"] == 610 and "gemini_scroll_from_web" not in db
+    w("feed.setAttribute('aria-busy','true')")
+    web.locator(".action[data-state=loading]").wait_for()
+    w("feed.removeAttribute('aria-busy'); feed.firstChild.style.height='1400px'")
+    web.locator(".action[data-state=short]").wait_for()
+    w("feed.firstChild.style.height='4400px'")
+    web.locator(".action[data-state=ready]").wait_for()
+    web.get_by_label("Đến Gemini mark", exact=True).click()
+    web.wait_for_function("feed.scrollTop === 3100")
+    web.locator(".toggle[data-state=done]").wait_for()
+    toggle.click()
+    web.get_by_label("Xóa Nested", exact=True).click()
+    assert nested not in db[pages] and article in db[pages] and "webtest" in db[B]
+    ok("External URL to Gemini skips auto-restore, tracks readiness and keeps old marks")
+
+    web.goto("https://short.example/")
+    w("document.querySelector('main').replaceChildren()")
+    install()
+    w("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    assert not toggle.is_visible()
+    w("document.querySelector('main').style.height='2600px'")
+    toggle.wait_for()
+    w("document.querySelector('main').style.height='120px'")
+    toggle.wait_for(state="hidden")
+    assert "https://short.example/" not in db[pages]
+    ok("Hide on short pages and re-evaluate when the document grows or shrinks")
     browser.close()

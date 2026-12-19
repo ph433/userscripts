@@ -4,7 +4,7 @@ Các tiện ích nhỏ cho **Violentmonkey** và **Tampermonkey**. Mỗi script 
 
 | Script | Chức năng | Cài đặt |
 | --- | --- | --- |
-| [Gemini Scroll Position Saver](scripts/gemini-scroll-saver/) | Mở lại đúng vị trí đọc trong mỗi chat Gemini và lưu nhiều dấu trang. | [Cài bản trên main](https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js) |
+| [Gemini Scroll Position Saver](scripts/gemini-scroll-saver/) | Lưu dấu trên trang HTTP/HTTPS có thể cuộn, nhận biết vị trí đã tải đủ và tự lưu vị trí đọc trong chat Gemini. | [Cài bản trên main](https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js) |
 
 ## Cài một script
 
