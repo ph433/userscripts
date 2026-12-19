@@ -41,6 +41,12 @@ class Handler(BaseHTTPRequestHandler):
         body = file.read_bytes()
         if path == "/":
             body = body.replace(b"{{version}}", self.server.release.encode("ascii"))
+        elif path == "/demo-script.js":
+            # Only the local demo runs the Gemini adapter in a same-origin frame.
+            # Source, clipboard, download and ZIP continue to use the release bytes.
+            body = body.replace(
+                b"const GEMINI = 'https://gemini.google.com';", b"const GEMINI = location.origin;"
+            ).replace(b"window.top !== window.self", b"window.parent.origin != location.origin")
         self.send_response(200)
         self.send_header(
             "Content-Type",
