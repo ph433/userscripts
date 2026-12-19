@@ -212,4 +212,35 @@ with sync_playwright() as pw:
     isolated.wait_for_timeout(450)
     assert isolated.evaluate("feed.scrollTop") == 2000
     ok("Isolated world and navigation initiated by the page")
+    # Full navigation with a partial history, then a late layout shift.
+    boot("/app/anchor")
+    ev("""() => {
+        feed.style.overflowAnchor = 'none';
+        feed.firstChild.innerHTML = '<div style="height:1200px"></div><p style="height:600px;margin:0">unique paragraph</p>';
+        feed.scrollTo({top:1325, behavior:'instant'});
+    }""")
+    page.locator(".toggle").click()
+    page.locator("form input").fill("Cross chat")
+    page.locator("form button").click()
+    assert read(B)["anchor"]["items"][0]["anchor"]["offset"] == -125
+    boot("/app/other")
+    page.locator(".toggle").click()
+    with page.expect_navigation():
+        page.get_by_label("Đến Cross chat", exact=True).click()
+    page.add_script_tag(content=script)
+    page.wait_for_function("feed.scrollTop === 0 && document.querySelector('#gemini-scroll-saver')?.shadowRoot.querySelector('.toggle').dataset.state === 'waiting'")
+    assert "anchor" not in read()
+    ev("""() => {
+        feed.style.overflowAnchor = 'none';
+        feed.firstChild.innerHTML = '<div style="height:1900px"></div><p style="height:600px;margin:0">unique paragraph</p>';
+    }""")
+    page.wait_for_function("feed.scrollTop === 2025")
+    page.locator(".toggle[data-state=done]").wait_for()
+    ev("feed.firstChild.firstChild.style.height='2400px'; bottomNow()")
+    page.wait_for_function("feed.scrollTop === 2525")
+    move(777)
+    ev("feed.firstChild.firstChild.style.height='2600px'")
+    ev("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    at(777)
+    ok("Cross-chat anchor, partial history, late reflow, manual interruption")
     browser.close()

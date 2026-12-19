@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.1.0
+// @version      1.1.3
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
@@ -92,6 +92,53 @@
       range, width: el.clientWidth, height: el.clientHeight };
   }
 
+  // Store a fingerprint, never the message text. Prefer a paragraph inside long replies.
+  const BLOCK = 'p, li, pre, h1, h2, h3, h4, blockquote, tr';
+  function fingerprint(node) {
+    const text = node.textContent.trim().replace(/\s+/g, ' ');
+    if (!text) return '';
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return node.localName + ':' + text.length + ':' + (hash >>> 0);
+  }
+
+  function viewportTop(el) {
+    return el === document.scrollingElement ? 0 : el.getBoundingClientRect().top + el.clientTop;
+  }
+
+  function candidates(el, blocks) {
+    return [...el.querySelectorAll(blocks ? BLOCK : MESSAGE)].filter(node =>
+      !node.closest(EXCLUDE) && (!blocks || node.closest(MESSAGE)) && node.getClientRects().length);
+  }
+
+  function captureAnchor(el) {
+    const top = viewportTop(el);
+    for (const blocks of [true, false]) {
+      const nodes = candidates(el, blocks);
+      let best, distance = Infinity;
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.bottom <= top || rect.top >= top + el.clientHeight) continue;
+        const d = Math.max(0, rect.top - top);
+        if (d <= distance && fingerprint(node)) {
+          best = node;
+          distance = d;
+        }
+      }
+      if (!best) continue;
+      const key = fingerprint(best);
+      const after = nodes.slice(nodes.indexOf(best) + 1).filter(n => fingerprint(n) === key).length;
+      return { blocks, key, after, offset: best.getBoundingClientRect().top - top };
+    }
+  }
+
+  function locateAnchor(el, anchor) {
+    let skip = anchor.after;
+    for (const node of candidates(el, anchor.blocks).reverse()) {
+      if (fingerprint(node) === anchor.key && !skip--) return node;
+    }
+  }
+
   function discard() {
     clearTimeout(saveTimer);
     pending = null;
@@ -108,6 +155,7 @@
   }
 
   function onScroll() {
+    if (restore?.fromMark) return scheduleSearch();
     if (restore || !id || currentId() !== id || (!dragging && performance.now() > manualUntil)) return;
     const point = measure(scroller);
     if (!point) return;
@@ -124,7 +172,7 @@
       if (!raw) return;
       sessionStorage.removeItem(JUMP);
       const ref = JSON.parse(raw);
-      if (ref.chat === chat && ref.expires > Date.now()) {
+      if (ref.chat === chat && (!ref.expires || ref.expires > Date.now())) {
         return read(BOOKMARKS)[chat]?.items.find(p => p.updatedAt === ref.time);
       }
     } catch { /* Normal position restoration still works without session storage. */ }
@@ -133,6 +181,10 @@
   function cancelRestore() {
     clearTimeout(retryTimer);
     if (restore?.fromMark && !restore.arrived) ui?.feedback();
+    if (restore?.fromMark) {
+      resize.disconnect();
+      if (scroller) resize.observe(scroller);
+    }
     restore = null;
   }
 
@@ -142,7 +194,53 @@
     if (!valid(point)) return;
     restore = { point, fromMark, started: 0, holdUntil: 0, nudged: -1 };
     if (fromMark) ui?.feedback('waiting', 'Đang tìm vị trí…');
-    tick();
+    if (fromMark) { stopSearch(); scheduleSearch(); }
+    else tick();
+  }
+
+  // A jump remains anchored through late layout shifts until input, send or navigation.
+  function alignBookmark(state, el) {
+    const p = state.point;
+    const range = el.scrollHeight - el.clientHeight;
+    if (!el.clientHeight || range <= 0) return;
+    const anchor = p.anchor;
+    const node = anchor && locateAnchor(el, anchor);
+    if (el.closest('[aria-busy="true"]') || el.querySelector('[aria-busy="true"]')) return;
+    const resized = p.width && (Math.abs(el.clientWidth - p.width) > 8 ||
+      Math.abs(el.clientHeight - p.height) > 8);
+    const missing = anchor ? !node : !resized && range < (p.range || p.scrollTop);
+    const go = top => el.scrollTo({ top, behavior: 'instant' });
+    if (missing && state.nudged !== range) {
+      state.nudged = range;
+      // A real top edge transition lets Gemini request an older batch.
+      if (el.scrollTop <= 0) {
+        go(1);
+        state.toTop = true;
+      } else go(0);
+      return;
+    }
+    if (state.toTop) {
+      state.toTop = false;
+      if (missing) return go(0);
+    }
+    if (missing && anchor) return;
+    const raw = node ? el.scrollTop + node.getBoundingClientRect().top - viewportTop(el) - anchor.offset :
+      resized || missing ? range * clamp(p.scrollRatio) : p.scrollTop;
+    const target = clamp(raw, range);
+    if (Math.abs(el.scrollTop - target) > 0.5) {
+      go(target);
+      return;
+    }
+    if (anchor && Math.abs(raw - target) > 1) return;
+    if (!state.arrived) {
+      state.arrived = true;
+      ui?.feedback('done', anchor ? 'Đã đến dấu trang' : 'Đã đến vị trí ước tính');
+    }
+    if (state.saved !== target && !missing) {
+      state.saved = target;
+      pending = { chat: id, point: measure(el) };
+      flush();
+    }
   }
 
   // Retry only for a bounded interval. Never compete with intentional scrolling.
@@ -151,6 +249,7 @@
     const state = restore;
     const el = scroller;
     if (!state || !el?.isConnected || currentId() !== id) return;
+    if (state.fromMark) return alignBookmark(state, el);
     const now = performance.now();
     const p = state.point;
     const range = el.scrollHeight - el.clientHeight;
@@ -174,24 +273,7 @@
       const target = resized || missing ? range * clamp(p.scrollRatio) : p.scrollTop;
       if (Math.abs(el.scrollTop - target) > 0.5) go(target);
       if (!state.holdUntil) state.holdUntil = now + HOLD;
-      // Confirm the actual scroll position on a subsequent pass, after layout.
-      if (state.fromMark && !state.arrived && now >= state.holdUntil - HOLD + 120 &&
-          Math.abs(el.scrollTop - target) <= 1) {
-        state.arrived = true;
-        ui?.feedback('done', resized || missing ? 'Đã đến dấu theo tỷ lệ cuộn' : 'Đã đến dấu trang');
-      }
-      if (now >= state.holdUntil || age > 9000) {
-        cancelRestore();
-        if (state.fromMark && !state.arrived) ui?.feedback('error', 'Không tới được dấu trang');
-        if (state.fromMark && state.arrived) {
-          const point = measure(el);
-          if (point) {
-            pending = { chat: id, point };
-            flush();
-          }
-        }
-        return;
-      }
+      if (now >= state.holdUntil || age > 9000) return cancelRestore();
     }
     retryTimer = setTimeout(tick, 150);
   }
@@ -220,7 +302,7 @@
 
   const resize = new ResizeObserver(() => {
     if (!scroller?.clientHeight) scheduleSearch();
-    else if (restore) tick();
+    else if (restore) scheduleSearch();
   });
 
   function bind(el) {
@@ -244,22 +326,39 @@
     if (currentId() !== id) return navigate();
     if (!id) return;
     // A router may change the URL seconds before replacing the old turns.
-    if (previousMarker?.isConnected && performance.now() < waitUntil) {
+    if (!restore?.fromMark && previousMarker?.isConnected && performance.now() < waitUntil) {
       scheduleSearch();
       return;
     }
     previousMarker = null;
     const el = findScroller();
+    if (!el) {
+      for (const item of document.querySelectorAll(LIST + ", " + MESSAGE)) resize.observe(item);
+    }
+    if (restore?.fromMark && el === scroller && el) {
+      // Observe the contents too. The viewport itself may never resize.
+      for (const item of el.querySelectorAll(MESSAGE)) resize.observe(item);
+    }
     if (el !== scroller) {
       flush();
       bind(null);
       if (!restore) beginRestore(read(POSITIONS)[id]);
       bind(el);
+      if (restore?.fromMark && el) scheduleSearch();
     } else if (restore && el) tick();
   }
 
+  let frameSearch = false;
+  function stopSearch() {
+    if (frameSearch) cancelAnimationFrame(searchTimer);
+    else clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+
   function scheduleSearch() {
-    if (id && !searchTimer) searchTimer = setTimeout(search, 80);
+    if (!id || searchTimer) return;
+    frameSearch = !!restore?.fromMark;
+    searchTimer = frameSearch ? requestAnimationFrame(search) : setTimeout(search, 80);
   }
 
   function navigate() {
@@ -270,7 +369,7 @@
     previousMarker = next && marker;
     waitUntil = performance.now() + 2200;
     bind(null);
-    clearTimeout(searchTimer);
+    stopSearch();
     searchTimer = null;
     dragging = false;
     manualUntil = 0;
@@ -302,13 +401,14 @@
   }
 
   function inputScroll() {
-    if (!id || !scroller || currentId() !== id) return;
+    if (!id || (!scroller && !restore?.fromMark) || currentId() !== id) return;
     cancelRestore();
     manualUntil = performance.now() + 850;
   }
 
   function inside(event) {
-    return scroller && event.composedPath().includes(scroller) &&
+    return (scroller ? event.composedPath().includes(scroller) :
+      restore?.fromMark && event.target.closest?.('main, [role="main"], chat-window')) &&
       !event.target.closest?.('textarea, [contenteditable="true"], [role="listbox"]');
   }
 
@@ -321,7 +421,7 @@
     }
     window.addEventListener('pointerdown', e => {
       if (ui && !e.composedPath().includes(ui.host)) ui.close();
-      if (!inside(e)) return;
+      if (!scroller || !inside(e)) return;
       const box = scroller.getBoundingClientRect();
       if (e.button === 1 || (e.target === scroller && (box.right - e.clientX < 22 || e.clientX - box.left < 22))) {
         dragging = true;
@@ -372,13 +472,12 @@
       if (ui && !ui.host.isConnected) document.body.append(ui.host);
       if (id !== currentId()) navigate();
       else if (!scroller?.isConnected || restore) scheduleSearch();
-    }).observe(document.body, { childList: true, subtree: true });
-    // Fallback for isolated worlds, delayed layout and initially hidden lists.
-    setInterval(() => {
-      if (currentId() !== id) navigate();
-      else if (id && !document.hidden && (!scroller?.clientHeight ||
-        scroller.scrollHeight <= scroller.clientHeight)) scheduleSearch();
-    }, 1000);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ['aria-busy', 'hidden', 'style', 'class'] });
+    document.addEventListener('load', () => {
+      if (!scroller || restore?.fromMark) scheduleSearch();
+    }, true);
+    window.addEventListener('pageshow', scheduleSearch);
   }
 
   function addBookmarks() {
@@ -436,6 +535,8 @@
       small,p,.remove{color:var(--dim)}p{margin:10px 3px 4px;font-size:13px}
     `;
     const toggle = button(root, '', 'Dấu trang', () => {
+      if (restore?.fromMark && !restore.arrived) return cancelRestore();
+      if (restore?.fromMark) cancelRestore();
       if (!panel.hidden) return close();
       panel.hidden = false;
       toggle.setAttribute('aria-expanded', 'true');
@@ -473,12 +574,8 @@
       path.setAttribute('stroke-width', '3');
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
-      if (state === 'waiting') {
-        feedbackTimer = setTimeout(() => {
-          cancelRestore();
-          feedback('error', 'Chưa tìm thấy vùng cuộn');
-        }, 16000);
-      } else if (state) feedbackTimer = setTimeout(() => feedback(), 1600);
+      if (state === 'waiting') toggle.title = 'Đang tìm vị trí… Bấm để dừng';
+      else if (state) feedbackTimer = setTimeout(() => feedback(), 1600);
     }
     const panel = make('section', root);
     const head = make('header', panel, 'Dấu trang');
@@ -526,7 +623,7 @@
       const prefix = /^\/(?:u\/\d+\/)?app\/$/.test(point.prefix) ? point.prefix : appPrefix();
       try {
         sessionStorage.setItem(JUMP, JSON.stringify({
-          chat, time: point.updatedAt, expires: Date.now() + 60000,
+          chat, time: point.updatedAt,
         }));
         location.assign(prefix + chat);
       } catch {
@@ -575,7 +672,7 @@
       const saved = update(id, items => {
         if (items.length >= MAX_MARKS) return 'Hãy xóa một dấu trước khi lưu thêm.';
         const name = input.value.trim() || 'Vị trí ' + new Date().toLocaleTimeString('vi-VN');
-        items.unshift({ ...point, name, prefix: appPrefix() });
+        items.unshift({ ...point, name, prefix: appPrefix(), anchor: captureAnchor(scroller) });
       });
       if (saved) feedback('done', 'Đã lưu dấu trang');
     };
