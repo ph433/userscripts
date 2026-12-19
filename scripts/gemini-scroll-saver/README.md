@@ -14,7 +14,12 @@ Từ bản 1.0.1, tiện ích kiểm tra phiên bản và tải mã từ cùng m
 
 ## Dấu trang giữa các cuộc trò chuyện
 
-Mở nút dấu trang bên phải. **Tất cả** hiện các dấu đã lưu trong trình quản lý userscript này và xếp chat hiện tại lên đầu. **Chat này** chỉ hiện các dấu của cuộc trò chuyện đang mở. Chọn một dấu ở chat khác sẽ chuyển sang chat đó trong cùng tab, nên hãy lưu nội dung đang soạn trước. Bạn cũng có thể mở danh sách ở trang tạo chat nếu đã lưu ít nhất một dấu.
+Bấm nút dấu trang bên phải. **Tất cả** xếp chat hiện tại lên đầu. **Chat này** chỉ hiện các dấu của chat đang mở.
+
+1. Ở chat A, chọn dòng có nhãn **Mở chat** để mở chat B trong cùng tab. Hãy lưu nội dung đang soạn trước. Lần này script để Gemini tự đặt vị trí ban đầu, kể cả khi chat B đã có vị trí đọc tự lưu.
+2. Ở chat B, mở lại danh sách và chọn dấu muốn đọc. Chỉ lúc này script mới cuộn đến dấu. Bạn có thể chọn một dấu khác trong chat B. Nếu chat chưa cuộn được, hãy chọn lại khi nội dung đã tải đủ.
+
+Bạn cũng có thể mở danh sách từ trang tạo chat. Khi mở chat bình thường hoặc nhấn F5, script vẫn khôi phục vị trí đọc đã lưu.
 
 Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi script đã xác nhận vị trí cuộn. Ba chấm báo đang tìm vị trí. Script tự cuộn lên để Gemini tải lịch sử, chờ chỉ báo tải ở đầu chat biến mất và tìm lại dấu sau mỗi đợt. Bấm nút ba chấm hoặc cuộn tay để dừng.
 
@@ -24,7 +29,7 @@ Ký hiệu ≈ cho biết vị trí chỉ là ước tính. Script không ghi đ
 
 - Mở chat A đủ dài để có thanh cuộn. Cuộn đến giữa một câu trả lời, đợi khoảng nửa giây rồi nhấn F5. Script sẽ tìm lại tọa độ cũ khi danh sách tin nhắn xuất hiện.
 - Chuyển sang chat B, cuộn đến đoạn khác rồi trở về A. Mỗi ID có một vị trí tự động riêng. Các đường dẫn dạng `/app/ID` và `/u/1/app/ID` đều được hỗ trợ. Ở trang tạo chat chưa có ID, script không ghi vị trí.
-- Bấm biểu tượng dấu trang bên phải, nhập tên nếu muốn rồi bấm **Lưu**. Chọn một dòng để quay lại hoặc bấm **×** cạnh tên để xóa. Mỗi chat có tối đa 20 dấu. Để ẩn nút, đổi `SHOW_BOOKMARKS = true` thành `SHOW_BOOKMARKS = false` trong mã và tải lại.
+- Bấm biểu tượng dấu trang bên phải, nhập tên nếu muốn rồi bấm **Lưu**. Chọn một dấu trong chat hiện tại để quay lại hoặc bấm **×** cạnh tên để xóa. Mỗi chat có tối đa 20 dấu. Để ẩn nút, đổi `SHOW_BOOKMARKS = true` thành `SHOW_BOOKMARKS = false` trong mã và tải lại.
 - Gửi một tin nhắn mới bằng Enter hoặc nút Gửi. Script xóa vị trí tự động của chat hiện tại và để Gemini tự cuộn đến câu trả lời. Các dấu thủ công còn nguyên. Shift+Enter chỉ xuống dòng.
 - Bạn có thể cuộn ngay để ngắt quá trình khôi phục.
 
@@ -35,7 +40,7 @@ Script dùng kho dữ liệu của tiện ích. Script đọc đoạn văn trên
 - `gemini_scroll_data` chứa ID chat, tọa độ, tỷ lệ cuộn, thời điểm lưu, phạm vi cuộn và kích thước vùng đọc. Mỗi lần khởi động, script xóa vị trí tự động cũ hơn 30 ngày. Kho này giữ tối đa 200 chat gần nhất theo thời điểm ghi.
 - `gemini_scroll_bookmarks` chứa các tọa độ và tên dấu bạn nhập. Mỗi dấu mới ghi thêm tiền tố đường dẫn tài khoản, ví dụ `/u/2/app/`. Dấu cũ dùng tài khoản đang mở. Người dùng chung hồ sơ trình duyệt và tiện ích có thể thấy tên các dấu. Dấu thủ công không hết hạn sau 30 ngày. Kho này giữ tối đa 200 chat có dấu được chỉnh sửa gần nhất. Tránh dùng thông tin nhạy cảm làm tên dấu.
 - Có thể xóa hai khóa trên trong mục lưu trữ của script nếu tiện ích hỗ trợ. Tắt script chỉ ngừng chạy, không xóa dữ liệu đã lưu.
-- Khi chuyển đến dấu ở chat khác, script tạm ghi ID chat và thời điểm của dấu vào `sessionStorage` của tab. Tham chiếu được lấy ra một lần khi script khởi động trong chat. Tên dấu và tọa độ ở lại trong kho của tiện ích.
+- Khi chọn **Mở chat**, script chỉ ghi ID chat đích vào `sessionStorage` của tab để bỏ qua khôi phục tự động cho lần mở này. Script xóa ID đó khi tới đúng chat. Tên dấu và tọa độ ở lại trong kho của tiện ích.
 - Vị trí được ghi sau 500 ms không cuộn hoặc sớm hơn khi rời chat, ẩn tab hay tải lại. Riêng khi tự khôi phục vị trí đọc mà không chọn dấu, script kiểm tra lại khoảng 1,5 giây để xử lý khi Gemini tự kéo xuống đáy. Nếu thiếu lịch sử, script thử cuộn lên đầu tối đa khoảng 5,5 giây. Khi kích thước vùng đọc thay đổi hoặc không tải được đủ nội dung, script dùng tỷ lệ.
 - Tọa độ có thể lệch khi Gemini thay đổi bố cục, chỉ dựng một phần lịch sử, tải ảnh chậm hoặc sửa nội dung phía trên. Script không tìm lại đoạn văn theo từ khóa. Cấu trúc DOM của Gemini có thể thay đổi. Khi cần cập nhật bộ chọn, kiểm tra các hằng LIST, MESSAGE và COMPOSER.
 - Bản thử trên trang cài đặt dùng hai bài đọc mẫu và bộ nhớ cục bộ riêng. Dữ liệu thử không chuyển qua Gemini.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.1.6
+// @version      1.1.7
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
@@ -20,7 +20,7 @@
   const SHOW_BOOKMARKS = true;
   const POSITIONS = 'gemini_scroll_data';
   const BOOKMARKS = 'gemini_scroll_bookmarks';
-  const JUMP = 'gemini_scroll_pending_jump';
+  const OPEN_ONLY = 'gemini_scroll_open_only';
   const appPrefix = () => (location.pathname.match(/^\/(?:u\/\d+\/)?app(?=\/|$)/)?.[0] || '/app') + '/';
   const MAX_CHATS = 200;
   const MAX_MARKS = 20;
@@ -34,6 +34,7 @@
   const clamp = (x, max = 1) => Math.max(0, Math.min(x, max));
   const currentId = () => location.pathname.match(/(?:^|\/)app\/([a-zA-Z0-9_-]+)(?:\/|$)/)?.[1] || '';
   let id = null;
+  let skipAutoRestore = false;
   let scroller = null;
   let marker, previousMarker, waitUntil;
   let pending, saveTimer, searchTimer, retryTimer, restore, ui;
@@ -168,19 +169,19 @@
     saveTimer = setTimeout(flush, DEBOUNCE);
   }
 
-  // Only a short-lived mark reference crosses the navigation, never the label.
-  function requestedMark(chat) {
+  // Take the destination ID once. A transient SPA route must not consume it.
+  function takeOpenOnly(chat) {
     try {
-      const raw = sessionStorage.getItem(JUMP);
-      if (!raw) return;
-      const ref = JSON.parse(raw);
-      // Gemini may briefly display an intermediate route before the requested chat.
-      if (ref.chat !== chat) return;
-      sessionStorage.removeItem(JUMP);
-      if (!ref.expires || ref.expires > Date.now()) {
-        return read(BOOKMARKS)[chat]?.items.find(p => p.updatedAt === ref.time);
-      }
-    } catch { /* Normal position restoration still works without session storage. */ }
+      if (sessionStorage.getItem(OPEN_ONLY) !== chat) return false;
+      sessionStorage.removeItem(OPEN_ONLY);
+      return true;
+    } catch { return false; }
+  }
+
+  // The same visit may mount several scroll containers. Leave each one alone
+  // until the user explicitly selects a bookmark in the destination chat.
+  function restoreLastPosition() {
+    if (!skipAutoRestore && !restore) beginRestore(read(POSITIONS)[id]);
   }
 
   function cancelRestore() {
@@ -379,7 +380,11 @@
       }
     }
     const doc = document.scrollingElement;
-    return doc && doc.scrollHeight > doc.clientHeight && document.querySelector(MESSAGE) ? doc : null;
+    if (doc && doc.scrollHeight > doc.clientHeight) {
+      const messages = (main || document).querySelectorAll(MESSAGE);
+      if ([...messages].some(node => !node.closest(EXCLUDE) && node.getClientRects().length)) return doc;
+    }
+    return null;
   }
 
   const resize = new ResizeObserver(() => {
@@ -426,7 +431,7 @@
     if (el !== scroller) {
       flush();
       bind(null);
-      if (!restore) beginRestore(read(POSITIONS)[id]);
+      restoreLastPosition();
       bind(el);
       if (restore?.fromMark && el) scheduleSearch();
     } else if (restore && el) tick();
@@ -463,8 +468,8 @@
     const landing = /^\/(?:u\/\d+\/)?app\/?$/.test(location.pathname);
     if (ui) ui.host.hidden = !id && !(landing && Object.keys(read(BOOKMARKS)).length);
     if (!id) return;
-    const mark = requestedMark(id);
-    beginRestore(mark || read(POSITIONS)[id], Boolean(mark));
+    skipAutoRestore = takeOpenOnly(id);
+    restoreLastPosition();
     scheduleSearch();
   }
 
@@ -621,6 +626,7 @@
       .add{background:#275fc8;color:white;font-weight:600}
       .jump{display:flex;gap:6px;flex:1;text-align:left;justify-content:space-between}
       .jump span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .jump small{white-space:nowrap}
       small,p,.remove{color:var(--dim)}p{margin:10px 3px 4px;font-size:13px}
     `;
     const toggle = button(root, '', 'Dấu trang', () => {
@@ -709,8 +715,13 @@
       return true;
     }
     function jumpTo(chat, point) {
+      if (id !== currentId()) return navigate();
       flush();
-      if (chat === currentId()) {
+      if (chat === id) {
+        if (!findScroller()) {
+          status.textContent = 'Chat này chưa có vùng cuộn. Hãy chọn lại dấu khi có thể cuộn.';
+          return;
+        }
         close();
         beginRestore(point, true);
         return;
@@ -718,12 +729,12 @@
       if (!/^[a-zA-Z0-9_-]+$/.test(chat)) return;
       const prefix = /^\/(?:u\/\d+\/)?app\/$/.test(point.prefix) ? point.prefix : appPrefix();
       try {
-        sessionStorage.setItem(JUMP, JSON.stringify({
-          chat, time: point.updatedAt,
-        }));
+        // Navigation only. No bookmark identity or position crosses the page load.
+        sessionStorage.setItem(OPEN_ONLY, chat);
         location.assign(prefix + chat);
       } catch {
-        status.textContent = 'Không thể mở dấu trong chat khác trên tab này.';
+        try { sessionStorage.removeItem(OPEN_ONLY); } catch { /* Storage unavailable. */ }
+        status.textContent = 'Không thể mở chat trong tab này.';
       }
     }
     function render() {
@@ -748,9 +759,11 @@
         for (const p of items) {
           const row = make('div', list, '', 'row');
           const name = p.name || 'Vị trí đã lưu';
-          const jump = button(row, '', 'Đến ' + name, () => jumpTo(chat, p), 'jump');
+          const here = chat === id;
+          const label = here ? 'Đến ' + name : 'Mở chat chứa dấu ' + name;
+          const jump = button(row, '', label, () => jumpTo(chat, p), 'jump');
           make('span', jump, name);
-          make('small', jump, Math.round(p.scrollRatio * 100) + '%');
+          make('small', jump, (here ? '' : 'Mở chat · ') + Math.round(p.scrollRatio * 100) + '%');
           button(row, '×', 'Xóa ' + name, () => update(chat, all => {
             const index = all.findIndex(x => x.updatedAt === p.updatedAt);
             if (index >= 0) all.splice(index, 1);

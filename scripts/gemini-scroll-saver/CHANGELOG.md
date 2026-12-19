@@ -1,5 +1,10 @@
 # Lịch sử thay đổi
 
+## 1.1.7
+
+- Chọn **Mở chat** ở dấu của chat khác chỉ mở URL. Script bỏ qua cả vị trí đọc tự lưu trong lần mở đó, kể cả khi Gemini dựng lại khung chat.
+- Chọn dấu trong chat đích để cuộn tới đoạn đã lưu. Nếu chưa có vùng cuộn, script hiện hướng dẫn và không hẹn cuộn sau. Mở chat bình thường hoặc tải lại vẫn khôi phục vị trí đọc.
+
 ## 1.1.6
 
 - Tự cuộn lên theo từng đợt để tìm dấu trong lịch sử dài. Theo dõi sự kiện cuộn, chỉ báo tải ở đầu danh sách và tin nhắn mới được chèn, kể cả khi khung chat giữ nguyên chiều cao.
