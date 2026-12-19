@@ -16,7 +16,7 @@ Từ bản 1.0.1, tiện ích kiểm tra phiên bản và tải mã từ cùng m
 
 Mở nút dấu trang bên phải. **Tất cả** hiện các dấu đã lưu trong trình quản lý userscript này và xếp chat hiện tại lên đầu. **Chat này** chỉ hiện các dấu của cuộc trò chuyện đang mở. Chọn một dấu ở chat khác sẽ chuyển sang chat đó trong cùng tab, nên hãy lưu nội dung đang soạn trước. Bạn cũng có thể mở danh sách ở trang tạo chat nếu đã lưu ít nhất một dấu.
 
-Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi script đã xác nhận vị trí cuộn. Ba chấm báo đang tìm vị trí. Nếu đoạn văn đã bị sửa hoặc xóa, hãy bấm nút ba chấm hoặc cuộn tay để dừng. Dấu cũ chỉ cho vị trí ước tính. Hãy lưu lại dấu ở đoạn muốn đọc để tăng độ chính xác. Nếu bạn bật chế độ giảm chuyển động, nút vẫn đổi biểu tượng và màu.
+Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi script đã xác nhận vị trí cuộn. Ba chấm báo đang tìm vị trí. Bấm nút ba chấm hoặc cuộn tay để dừng. Nếu đã lên đầu chat mà chưa tìm được đoạn gốc, script cuộn theo tọa độ hoặc tỷ lệ và hiện ≈. Vị trí tạm tính này không ghi đè vị trí đọc cũ. Nếu đoạn gốc xuất hiện sau đó, script tự căn lại cho đến khi bạn cuộn tay, mở bảng dấu, gửi tin hoặc đổi chat. Dấu cũ chỉ cho vị trí ước tính. Hãy lưu lại dấu ở đoạn muốn đọc để tăng độ chính xác. Nếu bạn bật chế độ giảm chuyển động, nút vẫn đổi biểu tượng và màu.
 
 ## Thử ngay trên Gemini
 

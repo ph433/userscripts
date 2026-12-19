@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Scroll Position Saver
 // @namespace    https://gemini.google.com/userscripts/scroll-position-saver
-// @version      1.1.4
+// @version      1.1.5
 // @updateURL    https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @downloadURL  https://raw.githubusercontent.com/ph433/userscripts/main/scripts/gemini-scroll-saver/gemini-scroll-saver.user.js
 // @description  Tự lưu vị trí đọc và đánh dấu nhiều đoạn riêng cho từng cuộc trò chuyện Gemini.
@@ -200,48 +200,68 @@
     else tick();
   }
 
+  // Probe the top once per batch. Reaching the top is itself a signal:
+  // the oldest batch may never produce another DOM mutation.
+  function requestHistory(state, el, range, first) {
+    let probe = state.probe;
+    if (!probe || probe.el !== el || probe.first !== first || probe.range !== range) {
+      probe = state.probe = { el, first, range, reached: false };
+      if (el.scrollTop <= 0) {
+        el.scrollTo({ top: 1, behavior: 'instant' });
+        return true;
+      }
+    }
+    if (probe.reached) return false;
+    if (el.scrollTop > 0) {
+      // Gemini can reset the viewport to the bottom before our scroll event.
+      el.scrollTo({ top: 0, behavior: 'instant' });
+      return true;
+    }
+    probe.reached = true;
+    return false;
+  }
+
   // A jump remains anchored through late layout shifts until input, send or navigation.
   function alignBookmark(state, el) {
     const p = state.point;
     const range = el.scrollHeight - el.clientHeight;
     if (!el.clientHeight || range <= 0) return;
-    const anchor = p.anchor;
-    const node = anchor && locateAnchor(el, anchor);
-    if (el.closest('[aria-busy="true"]') || node?.closest('[aria-busy="true"]') ||
-        el.querySelector('infinite-scroller[aria-busy="true"], [data-test-id="chat-history"][aria-busy="true"]')) return;
+    const node = p.anchor && locateAnchor(el, p.anchor);
     const resized = p.width && (Math.abs(el.clientWidth - p.width) > 8 ||
       Math.abs(el.clientHeight - p.height) > 8);
-    // Legacy coordinates refer to the full history. A shorter viewport range
-    // alone is harmless when only the height of the reading area changed.
     const sameWidth = !p.width || Math.abs(el.clientWidth - p.width) <= 8;
     const savedHeight = (p.range || p.scrollTop) + (p.height || el.clientHeight);
-    const missing = anchor ? !node : sameWidth && el.scrollHeight < savedHeight;
-    const go = top => el.scrollTo({ top, behavior: 'instant' });
+    const missing = p.anchor ? !node : sameWidth && el.scrollHeight < savedHeight;
     if (missing) {
-      // React to Gemini pulling us away from the top even if range is unchanged.
-      // Nudge at most once per batch when already at the top, then wait for events.
-      const batch = el.querySelector(MESSAGE);
-      const fresh = state.nudged !== range || state.batch !== batch;
-      state.nudged = range;
-      state.batch = batch;
-      if (el.scrollTop > 0) go(0);
-      else if (fresh) go(1);
-      return;
+      const first = el.querySelector(MESSAGE);
+      if (requestHistory(state, el, range, first)) return;
+      // An empty placeholder has no reading position yet. Wait for real content.
+      if (p.anchor && !el.textContent.trim() && !el.querySelector('img,video,canvas')) return;
     }
-    state.nudged = -1;
-    const raw = node ? el.scrollTop + node.getBoundingClientRect().top - viewportTop(el) - anchor.offset :
-      resized ? range * clamp(p.scrollRatio) : p.scrollTop;
+
+    // If history ends or a fingerprint changed, use the reachable coordinates
+    // provisionally. Later mutations/resize/scroll can still resolve the anchor.
+    const useRatio = resized || p.scrollTop > range;
+    const raw = node ? el.scrollTop + node.getBoundingClientRect().top - viewportTop(el) - p.anchor.offset :
+      useRatio ? range * clamp(p.scrollRatio) : p.scrollTop;
     const target = clamp(raw, range);
-    if (Math.abs(el.scrollTop - target) > 0.5) {
-      go(target);
+    if (Math.abs(el.scrollTop - target) > 1) {
+      el.scrollTo({ top: target, behavior: 'instant' });
       return;
     }
-    if (anchor && Math.abs(raw - target) > 1) return;
-    if (!state.arrived) {
+
+    // A persistent busy flag must not block scrolling to already rendered text.
+    const busy = el.closest('[aria-busy="true"]') || node?.closest('[aria-busy="true"]') ||
+      el.querySelector('infinite-scroller[aria-busy="true"], [data-test-id="chat-history"][aria-busy="true"]');
+    const provisional = missing || Math.abs(raw - target) > 1 || busy;
+    const result = provisional ? 'estimate' : 'done';
+    if (state.result !== result) {
+      state.result = result;
       state.arrived = true;
-      ui?.feedback('done', anchor ? 'Đã đến dấu trang' : 'Đã đến vị trí ước tính');
+      ui?.feedback(result, provisional ? 'Vị trí tạm tính. Sẽ căn lại khi tải thêm nội dung.' :
+        node ? 'Đã đến dấu trang' : 'Đã đến vị trí đã lưu');
     }
-    if (state.saved !== target) {
+    if (!provisional && state.saved !== target) {
       state.saved = target;
       pending = { chat: id, point: measure(el) };
       flush();
@@ -570,6 +590,7 @@
       live.textContent = message;
       const glyph = {
         done: 'M4 12.5 9.5 18 20 6',
+        estimate: 'M4 9Q8 5 12 9T20 9M4 15Q8 11 12 15T20 15',
         waiting: 'M5 12h.1M12 12h.1M19 12h.1',
         error: 'M12 5v9M12 19h.1',
       }[state];

@@ -1,5 +1,10 @@
 # Lịch sử thay đổi
 
+## 1.1.5
+
+- Sửa lỗi kẹt ở đầu chat với nút ba chấm khi lịch sử ngắn hơn lúc lưu hoặc đoạn văn đã thay đổi. Sau khi đã cuộn lên đầu, script dùng tọa độ còn tới được hoặc tỷ lệ cuộn.
+- Hiện ≈ khi vị trí chỉ là ước tính. Script không ghi đè vị trí đọc bằng ước tính và tự căn lại nếu đoạn gốc xuất hiện sau đó. Cuộn tay để ngắt.
+
 ## 1.1.4
 
 - Khi mở dấu từ chat khác, tiếp tục tải lịch sử nếu Gemini kéo về đáy trong lúc tìm. Dấu cũ không còn báo thành công theo tỷ lệ của phần lịch sử chưa tải đủ ở cùng chiều rộng.

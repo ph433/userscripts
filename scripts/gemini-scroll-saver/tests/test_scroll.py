@@ -243,6 +243,31 @@ with sync_playwright() as pw:
     ev("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     at(777)
     ok("Cross-chat anchor, partial history, late reflow, manual interruption")
+    # All available history is already mounted. There is no next mutation at the top.
+    boot("/app/away")
+    seed({"anchor": point(902)})
+    page.locator(".toggle").click()
+    with page.expect_navigation():
+        page.get_by_label("Đến Cross chat", exact=True).click()
+    ev("""() => {
+        feed.style.overflowAnchor = 'none';
+        feed.firstChild.innerHTML = '<p>Edited text at the oldest turn</p>';
+        feed.scrollTo({top:0,behavior:'instant'});
+        window.visits = [];
+        feed.addEventListener('scroll', () => visits.push(feed.scrollTop));
+    }""")
+    page.add_script_tag(content=script)
+    page.locator(".toggle[data-state=estimate]").wait_for()
+    at(1325)
+    assert read()["anchor"]["scrollTop"] == 902
+    assert ev("visits.includes(0)")
+    ev("""() => {
+        feed.firstChild.innerHTML = '<div style="height:2100px"></div><p style="height:600px;margin:0">unique paragraph</p>';
+    }""")
+    page.locator(".toggle[data-state=done]").wait_for()
+    at(2225)
+    assert read()["anchor"]["scrollTop"] == 2225
+    ok("Already at oldest turn: provisional jump, then exact anchor without a second click")
     # Legacy mark: Gemini snaps back to bottom before the lazy loader is ready.
     old = dict(point(3100), name="Legacy", range=4000, width=ev("feed.clientWidth"), height=400)
     ev("p => GM_setValue('gemini_scroll_bookmarks', {legacy:{items:[p],updatedAt:p.updatedAt}})", old)
@@ -277,4 +302,32 @@ with sync_playwright() as pw:
     at(first)
     assert not ev("sessionStorage.getItem('gemini_scroll_pending_jump')")
     ok("Bookmark survives an intermediate SPA route")
+    # Even a one-pixel reduction in document height used to block legacy marks.
+    for height, expected in [(4399, 3100), (1400, 775)]:
+        boot("/app/away")
+        seed({"legacy": point(451)})
+        page.locator(".toggle").click()
+        with page.expect_navigation():
+            page.get_by_label("Đến Legacy", exact=True).click()
+        ev("""h => {
+            mount('div', h);
+            feed.firstChild.textContent = 'Oldest available message';
+            window.visits = [];
+            feed.addEventListener('scroll', () => visits.push(feed.scrollTop));
+        }""", height)
+        page.add_script_tag(content=script)
+        page.locator(".toggle[data-state=estimate]").wait_for()
+        at(expected)
+        assert ev("visits.includes(0)")
+        assert read()["legacy"]["scrollTop"] == 451
+        ev("feed.firstChild.classList.add('unrelated-change')")
+        ev("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        at(expected)
+        assert ev("visits.filter(y => y === 0).length") == 1
+    ok("Shorter history uses reachable pixels or ratio without looping at top")
+    move(320)
+    ev("feed.firstChild.style.height='4400px'")
+    ev("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    at(320)
+    ok("Manual input releases approximate bookmark before late content")
     browser.close()
