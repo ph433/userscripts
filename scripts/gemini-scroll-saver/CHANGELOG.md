@@ -1,5 +1,10 @@
 # Lịch sử thay đổi
 
+## 1.1.3
+
+- Từ bản 1.1.0, sửa lỗi nhảy dấu giữa các chat khi Gemini tải thêm lịch sử hoặc thay đổi bố cục. Dấu mới lưu mã băm và độ lệch của đoạn đang đọc. Dấu cũ tiếp tục dùng tọa độ hoặc tỷ lệ.
+- Khi mở dấu, theo dõi thay đổi nội dung, kích thước và cuộn. Bấm nút ba chấm hoặc cuộn tay để dừng tìm.
+
 ## 1.1.0
 
 - Mở bảng dấu trang ở chế độ **Tất cả**. Chọn **Chat này** để chỉ thấy dấu của cuộc trò chuyện hiện tại.

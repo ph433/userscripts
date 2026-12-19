@@ -16,7 +16,7 @@ Từ bản 1.0.1, tiện ích kiểm tra phiên bản và tải mã từ cùng m
 
 Mở nút dấu trang bên phải. **Tất cả** hiện các dấu đã lưu trong trình quản lý userscript này và xếp chat hiện tại lên đầu. **Chat này** chỉ hiện các dấu của cuộc trò chuyện đang mở. Chọn một dấu ở chat khác sẽ chuyển sang chat đó trong cùng tab, nên hãy lưu nội dung đang soạn trước. Bạn cũng có thể mở danh sách ở trang tạo chat nếu đã lưu ít nhất một dấu.
 
-Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi script đã xác nhận vị trí cuộn. Ba chấm báo đang tìm vị trí, dấu chấm than báo không thể tới đích. Nếu bạn bật chế độ giảm chuyển động, nút vẫn đổi biểu tượng và màu.
+Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi script đã xác nhận vị trí cuộn. Ba chấm báo đang tìm vị trí. Nếu đoạn văn đã bị sửa hoặc xóa, hãy bấm nút ba chấm hoặc cuộn tay để dừng. Dấu cũ chỉ cho vị trí ước tính. Hãy lưu lại dấu ở đoạn muốn đọc để tăng độ chính xác. Nếu bạn bật chế độ giảm chuyển động, nút vẫn đổi biểu tượng và màu.
 
 ## Thử ngay trên Gemini
 
@@ -28,12 +28,12 @@ Dấu ✓ xanh xuất hiện trong khoảng 1,6 giây sau khi lưu hoặc khi sc
 
 ## Dữ liệu và giới hạn
 
-Script dùng kho dữ liệu của tiện ích. Script không đọc nội dung cuộc trò chuyện để lưu trữ, không gửi dữ liệu ra mạng và không yêu cầu khóa API. Khi nhận phím Enter, script kiểm tra ô soạn tin có nội dung hay không ngay trên máy. Việc xóa vị trí dựa trên thao tác gửi, do đó vị trí tự động có thể mất nếu sau đó Gemini báo gửi thất bại.
+Script dùng kho dữ liệu của tiện ích. Script đọc đoạn văn trên máy để tính mã băm cho dấu mới, lưu mã băm và độ lệch thay vì nguyên văn, không gửi dữ liệu ra mạng và không yêu cầu khóa API. Khi nhận phím Enter, script kiểm tra ô soạn tin có nội dung hay không ngay trên máy. Việc xóa vị trí dựa trên thao tác gửi, do đó vị trí tự động có thể mất nếu sau đó Gemini báo gửi thất bại.
 
 - `gemini_scroll_data` chứa ID chat, tọa độ, tỷ lệ cuộn, thời điểm lưu, phạm vi cuộn và kích thước vùng đọc. Mỗi lần khởi động, script xóa vị trí tự động cũ hơn 30 ngày. Kho này giữ tối đa 200 chat gần nhất theo thời điểm ghi.
 - `gemini_scroll_bookmarks` chứa các tọa độ và tên dấu bạn nhập. Mỗi dấu mới ghi thêm tiền tố đường dẫn tài khoản, ví dụ `/u/2/app/`. Dấu cũ dùng tài khoản đang mở. Người dùng chung hồ sơ trình duyệt và tiện ích có thể thấy tên các dấu. Dấu thủ công không hết hạn sau 30 ngày. Kho này giữ tối đa 200 chat có dấu được chỉnh sửa gần nhất. Tránh dùng thông tin nhạy cảm làm tên dấu.
 - Có thể xóa hai khóa trên trong mục lưu trữ của script nếu tiện ích hỗ trợ. Tắt script chỉ ngừng chạy, không xóa dữ liệu đã lưu.
-- Khi chuyển đến dấu ở chat khác, script tạm ghi ID chat, thời điểm của dấu và hạn dùng vào `sessionStorage` của tab. Tham chiếu được lấy ra một lần và hết hiệu lực sau 60 giây. Tên dấu và tọa độ ở lại trong kho của tiện ích.
-- Vị trí được ghi sau 500 ms không cuộn hoặc sớm hơn khi rời chat, ẩn tab hay tải lại. Trong lúc khôi phục, script kiểm tra lại khoảng 1,5 giây để xử lý khi Gemini tự kéo xuống đáy. Nếu thiếu lịch sử, script thử cuộn lên đầu tối đa khoảng 5,5 giây. Khi kích thước vùng đọc thay đổi hoặc không tải được đủ nội dung, script dùng tỷ lệ.
+- Khi chuyển đến dấu ở chat khác, script tạm ghi ID chat và thời điểm của dấu vào `sessionStorage` của tab. Tham chiếu được lấy ra một lần khi script khởi động trong chat. Tên dấu và tọa độ ở lại trong kho của tiện ích.
+- Vị trí được ghi sau 500 ms không cuộn hoặc sớm hơn khi rời chat, ẩn tab hay tải lại. Riêng khi tự khôi phục vị trí đọc mà không chọn dấu, script kiểm tra lại khoảng 1,5 giây để xử lý khi Gemini tự kéo xuống đáy. Nếu thiếu lịch sử, script thử cuộn lên đầu tối đa khoảng 5,5 giây. Khi kích thước vùng đọc thay đổi hoặc không tải được đủ nội dung, script dùng tỷ lệ.
 - Tọa độ có thể lệch khi Gemini thay đổi bố cục, chỉ dựng một phần lịch sử, tải ảnh chậm hoặc sửa nội dung phía trên. Script không tìm lại đoạn văn theo từ khóa. Cấu trúc DOM của Gemini có thể thay đổi. Khi cần cập nhật bộ chọn, kiểm tra các hằng LIST, MESSAGE và COMPOSER.
 - Bản thử trên trang cài đặt dùng hai bài đọc mẫu và bộ nhớ cục bộ riêng. Dữ liệu thử không chuyển qua Gemini.
